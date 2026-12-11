@@ -37,7 +37,7 @@ def _text(rich: Any, limit: int = 4000) -> str | None:
         if not t and rich.get("Html"):
             t = html.unescape(re.sub(r"<[^>]+>", " ", rich["Html"]))
     t = re.sub(r"\s+", " ", t).strip()
-    return t[:limit] + ("â€¦" if len(t) > limit else "") if t else None
+    return t[:limit] + ("..." if len(t) > limit else "") if t else None
 
 
 def _folder_summary(f: dict) -> dict:
@@ -49,12 +49,28 @@ def _folder_summary(f: dict) -> dict:
         "end": avail.get("EndDate"),
         "hidden": f.get("IsHidden"),
         "group": f.get("GroupTypeId") is not None,
-        "files_submitted": f.get("TotalFiles"),
         "attachments": [
             {"file_id": a.get("FileId"), "name": a.get("FileName"), "size": a.get("Size")}
             for a in f.get("Attachments") or []
         ],
     }
+
+
+SUBMISSION_TYPES = {0: "file", 1: "text", 2: "on paper", 3: "observed in person"}
+
+
+def _submission_rules(f: dict) -> dict:
+    return {
+        "submission_type": SUBMISSION_TYPES.get(f.get("SubmissionType"), f.get("SubmissionType")),
+        "allowable_file_type_code": f.get("AllowableFileType"),
+        "custom_file_types": f.get("CustomAllowableFileTypes"),
+        "submissions_rule_code": f.get("SubmissionsRule"),
+    }
+
+
+def _closed(f: dict) -> bool:
+    end = (f.get("Availability") or {}).get("EndDate")
+    return bool(end) and end < datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 
 async def _run(coro):
@@ -69,8 +85,20 @@ async def _run(coro):
 # ---------------------------------------------------------------- reads
 @mcp.tool()
 async def list_courses(include_inactive: bool = False) -> Any:
-    """Your Brightspace courses with their org_unit_id (needed by the other tools)."""
-    return await _run(bs().my_courses(active_only=not include_inactive))
+    """Your Brightspace courses with their org_unit_id (needed by the other tools).
+
+    Courses running this term come first (current=true); then other pages you can open,
+    most recently visited first.
+    """
+    async def go():
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        cs = await bs().my_courses(active_only=not include_inactive)
+        for c in cs:
+            c["current"] = bool(c["start"] and c["end"] and c["start"] <= now <= c["end"])
+        cs.sort(key=lambda c: c["last_accessed"] or "", reverse=True)
+        cs.sort(key=lambda c: not c["current"])  # stable: keeps recency order within each group
+        return cs
+    return await _run(go())
 
 
 @mcp.tool()
@@ -83,18 +111,20 @@ async def list_assignments(org_unit_id: int) -> Any:
 
 @mcp.tool()
 async def get_assignment(org_unit_id: int, folder_id: int) -> Any:
-    """One assignment's full instructions, due date, attachments and your past submissions."""
+    """One assignment's full instructions, due date, attachments and submission settings.
+
+    (Brightspace doesn't let students read their past submissions through the API;
+    check the assignment page for those.)
+    """
     async def go():
         f = await bs().dropbox_folder(org_unit_id, folder_id)
         out = _folder_summary(f)
         out["instructions"] = _text(f.get("CustomInstructions"), 20000)
-        out["allowed_file_types"] = f.get("AllowableFileType")
+        out.update(_submission_rules(f))
         out["score_out_of"] = (f.get("Assessment") or {}).get("ScoreDenominator")
-        try:
-            subs = await bs().my_submissions(org_unit_id, folder_id)
-        except BrightspaceError as e:
-            subs = {"error": str(e)}
-        out["my_submissions"] = subs
+        out["links"] = [
+            {"name": l.get("LinkName"), "url": l.get("Href")} for l in f.get("LinkAttachments") or []
+        ]
         return out
     return await _run(go())
 
@@ -165,13 +195,17 @@ async def upcoming(days: int = 14) -> Any:
     async def go():
         now = datetime.now(timezone.utc)
         fmt = "%Y-%m-%dT%H:%M:%S.000Z"
-        data = await bs().my_events(now.strftime(fmt), (now + timedelta(days=days)).strftime(fmt))
-        items = data.get("Objects", data) if isinstance(data, dict) else data
+        courses = {c["org_unit_id"]: c["name"] for c in await bs().my_courses()}
+        items = await bs().my_events(
+            list(courses), now.strftime(fmt), (now + timedelta(days=days)).strftime(fmt)
+        )
+        items.sort(key=lambda e: e.get("StartDateTime") or "")
         return [
-            {"title": e.get("Title"), "course": e.get("OrgUnitName"),
+            {"title": e.get("Title"), "course": courses.get(e.get("OrgUnitId"), e.get("OrgUnitId")),
              "start": e.get("StartDateTime"), "end": e.get("EndDateTime"),
-             "description": _text(e.get("Description"), 500)}
-            for e in items or []
+             "description": _text(e.get("Description"), 500),
+             "link": e.get("CalendarEventViewUrl")}
+            for e in items
         ]
     return await _run(go())
 
@@ -245,18 +279,28 @@ async def submit_assignment(
 
     async def go():
         folder = await bs().dropbox_folder(org_unit_id, folder_id)
+        if folder.get("SubmissionType", 0) != 0:
+            kind = SUBMISSION_TYPES.get(folder.get("SubmissionType"), folder.get("SubmissionType"))
+            return {"submitted": False,
+                    "error": f"'{folder.get('Name')}' takes {kind} submissions, not file uploads."}
         token = _confirm_token(org_unit_id, folder_id, comment, paths)
         if confirm_token != token:
             courses = {c["org_unit_id"]: c["name"] for c in await bs().my_courses(False)}
+            warnings = []
+            if _closed(folder):
+                warnings.append("This assignment's end date has passed; Brightspace will "
+                                "probably refuse the submission.")
             return {
                 "submitted": False,
                 "preview": {
                     "course": courses.get(org_unit_id, org_unit_id),
                     "assignment": folder.get("Name"),
                     "due": folder.get("DueDate"),
-                    "allowed_file_types": folder.get("AllowableFileType"),
+                    "closes": (folder.get("Availability") or {}).get("EndDate"),
+                    **_submission_rules(folder),
                     "files": [{"name": p.name, "bytes": p.stat().st_size} for p in paths],
                     "comment": comment,
+                    "warnings": warnings,
                 },
                 "confirm_token": token,
                 "note": (

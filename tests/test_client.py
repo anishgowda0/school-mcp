@@ -178,3 +178,42 @@ async def test_submit_missing_file():
 
 def test_text_strips_html():
     assert server._text({"Text": "", "Html": "<p>Due <b>Friday</b>&amp; more</p>"}) == "Due Friday & more"
+
+
+async def test_403_with_live_session_is_not_a_relogin():
+    from brightspace_mcp.client import BrightspaceError
+    calls = []
+
+    async def refresher(headless):
+        calls.append(headless)
+        return None
+
+    def handler(req):
+        if req.url.path == "/d2l/api/versions/":
+            return httpx.Response(200, json=VERSIONS)
+        if req.url.path.endswith("/users/whoami"):
+            return httpx.Response(200, json={"FirstName": "A"})
+        return httpx.Response(403, json={"Errors": [{"Message": "Not Authorized"}]})
+
+    c = make(handler, refresher=refresher)
+    with pytest.raises(BrightspaceError) as e:
+        await c.my_grades(5)
+    assert e.value.status == 403 and calls == []
+
+
+async def test_events_send_org_units_and_follow_bookmark():
+    seen = []
+
+    def handler(req):
+        if req.url.path == "/d2l/api/versions/":
+            return httpx.Response(200, json=VERSIONS)
+        seen.append(dict(req.url.params))
+        if "bookmark" not in req.url.params:
+            return httpx.Response(200, json={"Objects": [{"Title": "a"}],
+                                             "Next": f"{BASE}/d2l/api/le/1.80/calendar/events/myEvents/?bookmark=x%2By"})
+        return httpx.Response(200, json={"Objects": [{"Title": "b"}], "Next": None})
+
+    c = make(handler)
+    ev = await c.my_events([1, 2], "s", "e")
+    assert [x["Title"] for x in ev] == ["a", "b"]
+    assert seen[0]["orgUnitIdsCSV"] == "1,2" and seen[1]["bookmark"] == "x+y"

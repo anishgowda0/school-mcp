@@ -6,6 +6,7 @@ import mimetypes
 import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 
@@ -104,10 +105,12 @@ class Brightspace:
                 headers["X-Csrf-Token"] = self.session.csrf
             async with self._client() as c:
                 r = await c.request(method, path, headers=headers, **kw)
-            expired = r.status_code in (401, 403) or (
+            suspect = r.status_code in (401, 403) or (
                 300 <= r.status_code < 400 and "login" in r.headers.get("location", "").lower()
             )
-            if expired and attempt == 0:
+            # A 403 is often just "you can't see this here" (e.g. no grades in a
+            # non-course org unit). Only log in again if the session itself is dead.
+            if suspect and attempt == 0 and not await self._session_alive():
                 kw["headers"] = headers
                 await self._refresh()
                 continue
@@ -115,6 +118,14 @@ class Brightspace:
                 raise BrightspaceError(r.status_code, path, r.text)
             return r
         raise AssertionError("unreachable")
+
+    async def _session_alive(self) -> bool:
+        try:
+            async with self._client() as c:
+                r = await c.get(f"/d2l/api/lp/{(await self.versions())['lp']}/users/whoami")
+            return r.status_code == 200
+        except httpx.HTTPError:
+            return False
 
     async def get(self, path: str, **params: Any) -> Any:
         r = await self.request("GET", path, params={k: v for k, v in params.items() if v is not None})
@@ -179,11 +190,6 @@ class Brightspace:
     async def dropbox_folder(self, ou: int, folder_id: int) -> dict:
         return await self.get(await self.le(f"/{ou}/dropbox/folders/{folder_id}"))
 
-    async def my_submissions(self, ou: int, folder_id: int) -> Any:
-        return await self.get(
-            await self.le(f"/{ou}/dropbox/folders/{folder_id}/submissions/mysubmissions/")
-        )
-
     async def my_grades(self, ou: int) -> Any:
         return await self.get(await self.le(f"/{ou}/grades/values/myGradeValues/"))
 
@@ -201,12 +207,22 @@ class Brightspace:
     async def content_toc(self, ou: int) -> Any:
         return await self.get(await self.le(f"/{ou}/content/toc"))
 
-    async def my_events(self, start: str, end: str) -> Any:
-        return await self.get(
-            await self.le("/calendar/events/myEvents/"),
-            startDateTime=start,
-            endDateTime=end,
-        )
+    async def my_events(self, org_unit_ids: list[int], start: str, end: str) -> list[dict]:
+        """Calendar events in the given courses (Valence needs the list of org units)."""
+        path = await self.le("/calendar/events/myEvents/")
+        out: list[dict] = []
+        for i in range(0, len(org_unit_ids), 50):
+            ids = ",".join(str(x) for x in org_unit_ids[i:i + 50])
+            bookmark = None
+            for _ in range(20):
+                page = await self.get(path, orgUnitIdsCSV=ids, startDateTime=start,
+                                      endDateTime=end, bookmark=bookmark)
+                out += page.get("Objects", [])
+                nxt = page.get("Next")
+                bookmark = (parse_qs(urlparse(nxt).query).get("bookmark") or [None])[0] if nxt else None
+                if not bookmark:
+                    break
+        return out
 
     async def download(self, path: str) -> tuple[bytes, str | None]:
         r = await self.request("GET", path)
