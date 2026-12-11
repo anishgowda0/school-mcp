@@ -1,0 +1,240 @@
+"""Thin async client for the Brightspace (D2L) Valence REST API, cookie-authenticated."""
+from __future__ import annotations
+
+import json
+import mimetypes
+import uuid
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+import httpx
+
+from . import auth
+
+# Used if /d2l/api/versions/ can't be read.
+FALLBACK_VERSIONS = {"lp": "1.43", "le": "1.74"}
+
+
+class NotLoggedIn(Exception):
+    pass
+
+
+class BrightspaceError(Exception):
+    def __init__(self, status: int, path: str, body: str):
+        super().__init__(f"Brightspace returned {status} for {path}: {body[:500]}")
+        self.status = status
+
+
+def build_submission(
+    comment: str, files: list[tuple[str, bytes, str]], boundary: str | None = None
+) -> tuple[bytes, str]:
+    """Build the multipart/mixed body Valence wants for a dropbox submission.
+
+    First part: a JSON RichText block with the comment. Then one part per file.
+    Returns (body, content_type).
+    """
+    boundary = boundary or f"bsmcp{uuid.uuid4().hex}"
+    crlf = b"\r\n"
+    out = bytearray()
+    out += b"--" + boundary.encode() + crlf
+    out += b"Content-Type: application/json" + crlf + crlf
+    out += json.dumps({"Text": comment or "", "Html": None}).encode() + crlf
+    for name, data, mime in files:
+        safe = name.replace('"', "_")
+        out += b"--" + boundary.encode() + crlf
+        out += f'Content-Disposition: form-data; name=""; filename="{safe}"'.encode() + crlf
+        out += f"Content-Type: {mime}".encode() + crlf + crlf
+        out += data + crlf
+    out += b"--" + boundary.encode() + b"--" + crlf
+    return bytes(out), f"multipart/mixed; boundary={boundary}"
+
+
+def guess_mime(path: str | Path) -> str:
+    return mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+
+
+Refresher = Callable[[bool], Awaitable["auth.Session | None"]]
+
+
+class Brightspace:
+    def __init__(
+        self,
+        base_url: str | None = None,
+        session: auth.Session | None = None,
+        refresher: Refresher | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ):
+        self.base = (base_url or auth.host()).rstrip("/")
+        self.session = session if session is not None else auth.Session.load()
+        self._refresher = refresher or auth.browser_login
+        self._transport = transport
+        self._versions: dict[str, str] | None = None
+
+    # ---- session -------------------------------------------------------
+    async def _refresh(self) -> None:
+        """Get a fresh session: quietly first, then with a visible login window."""
+        for headless in (True, False):
+            s = await self._refresher(headless)
+            if s and s.cookies:
+                self.session = s
+                s.save()
+                return
+        raise NotLoggedIn(
+            "Not logged in to Brightspace. Run `brightspace-mcp login` and finish the "
+            "school sign-in in the window that opens."
+        )
+
+    def _client(self) -> httpx.AsyncClient:
+        cookies = self.session.cookies if self.session else {}
+        return httpx.AsyncClient(
+            base_url=self.base,
+            cookies=cookies,
+            transport=self._transport,
+            timeout=60,
+            follow_redirects=False,
+            headers={"Accept": "application/json"},
+        )
+
+    async def request(self, method: str, path: str, **kw: Any) -> httpx.Response:
+        if not self.session or not self.session.cookies:
+            await self._refresh()
+        for attempt in (0, 1):
+            headers = dict(kw.pop("headers", {}) or {})
+            if method != "GET" and self.session and self.session.csrf:
+                headers["X-Csrf-Token"] = self.session.csrf
+            async with self._client() as c:
+                r = await c.request(method, path, headers=headers, **kw)
+            expired = r.status_code in (401, 403) or (
+                300 <= r.status_code < 400 and "login" in r.headers.get("location", "").lower()
+            )
+            if expired and attempt == 0:
+                kw["headers"] = headers
+                await self._refresh()
+                continue
+            if r.status_code >= 400 or 300 <= r.status_code < 400:
+                raise BrightspaceError(r.status_code, path, r.text)
+            return r
+        raise AssertionError("unreachable")
+
+    async def get(self, path: str, **params: Any) -> Any:
+        r = await self.request("GET", path, params={k: v for k, v in params.items() if v is not None})
+        return r.json() if r.content else None
+
+    # ---- versions ------------------------------------------------------
+    async def versions(self) -> dict[str, str]:
+        if self._versions is None:
+            found = dict(FALLBACK_VERSIONS)
+            try:
+                async with self._client() as c:
+                    r = await c.get("/d2l/api/versions/")
+                if r.status_code == 200:
+                    for p in r.json():
+                        code = p.get("ProductCode")
+                        if code in found and p.get("LatestVersion"):
+                            found[code] = p["LatestVersion"]
+            except (httpx.HTTPError, ValueError):
+                pass
+            self._versions = found
+        return self._versions
+
+    async def lp(self, path: str) -> str:
+        return f"/d2l/api/lp/{(await self.versions())['lp']}{path}"
+
+    async def le(self, path: str) -> str:
+        return f"/d2l/api/le/{(await self.versions())['le']}{path}"
+
+    # ---- reads ---------------------------------------------------------
+    async def whoami(self) -> Any:
+        return await self.get(await self.lp("/users/whoami"))
+
+    async def my_courses(self, active_only: bool = True) -> list[dict]:
+        items: list[dict] = []
+        bookmark = None
+        path = await self.lp("/enrollments/myenrollments/")
+        while True:
+            page = await self.get(path, orgUnitTypeId=3, bookmark=bookmark)
+            items += page.get("Items", [])
+            info = page.get("PagingInfo") or {}
+            if not info.get("HasMoreItems"):
+                break
+            bookmark = info.get("Bookmark")
+        out = []
+        for it in items:
+            ou, acc = it.get("OrgUnit", {}), it.get("Access", {})
+            if active_only and not (acc.get("IsActive") and acc.get("CanAccess", True)):
+                continue
+            out.append({
+                "org_unit_id": ou.get("Id"),
+                "name": ou.get("Name"),
+                "code": ou.get("Code"),
+                "start": acc.get("StartDate"),
+                "end": acc.get("EndDate"),
+                "last_accessed": acc.get("LastAccessed"),
+            })
+        return out
+
+    async def dropbox_folders(self, ou: int) -> list[dict]:
+        return await self.get(await self.le(f"/{ou}/dropbox/folders/"))
+
+    async def dropbox_folder(self, ou: int, folder_id: int) -> dict:
+        return await self.get(await self.le(f"/{ou}/dropbox/folders/{folder_id}"))
+
+    async def my_submissions(self, ou: int, folder_id: int) -> Any:
+        return await self.get(
+            await self.le(f"/{ou}/dropbox/folders/{folder_id}/submissions/mysubmissions/")
+        )
+
+    async def my_grades(self, ou: int) -> Any:
+        return await self.get(await self.le(f"/{ou}/grades/values/myGradeValues/"))
+
+    async def final_grade(self, ou: int) -> Any:
+        try:
+            return await self.get(await self.le(f"/{ou}/grades/final/values/myGradeValue"))
+        except BrightspaceError as e:
+            if e.status == 404:
+                return None
+            raise
+
+    async def news(self, ou: int) -> Any:
+        return await self.get(await self.le(f"/{ou}/news/"))
+
+    async def content_toc(self, ou: int) -> Any:
+        return await self.get(await self.le(f"/{ou}/content/toc"))
+
+    async def my_events(self, start: str, end: str) -> Any:
+        return await self.get(
+            await self.le("/calendar/events/myEvents/"),
+            startDateTime=start,
+            endDateTime=end,
+        )
+
+    async def download(self, path: str) -> tuple[bytes, str | None]:
+        r = await self.request("GET", path)
+        name = None
+        cd = r.headers.get("content-disposition", "")
+        if "filename=" in cd:
+            name = cd.split("filename=")[-1].strip().strip('"').split(";")[0]
+        return r.content, name
+
+    async def topic_file(self, ou: int, topic_id: int) -> tuple[bytes, str | None]:
+        return await self.download(await self.le(f"/{ou}/content/topics/{topic_id}/file"))
+
+    async def folder_attachment(self, ou: int, folder_id: int, file_id: int) -> tuple[bytes, str | None]:
+        return await self.download(
+            await self.le(f"/{ou}/dropbox/folders/{folder_id}/attachments/{file_id}")
+        )
+
+    # ---- write (submission) -------------------------------------------
+    async def submit(self, ou: int, folder_id: int, comment: str, paths: list[Path]) -> Any:
+        files = [(p.name, p.read_bytes(), guess_mime(p)) for p in paths]
+        body, ctype = build_submission(comment, files)
+        r = await self.request(
+            "POST",
+            await self.le(f"/{ou}/dropbox/folders/{folder_id}/submissions/mysubmissions/"),
+            content=body,
+            headers={"Content-Type": ctype},
+        )
+        try:
+            return r.json() if r.content else {"status": r.status_code}
+        except ValueError:
+            return {"status": r.status_code, "body": r.text[:500]}
