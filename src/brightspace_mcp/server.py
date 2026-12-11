@@ -120,22 +120,31 @@ async def list_courses(include_inactive: bool = False) -> Any:
 
 @mcp.tool()
 async def list_assignments(org_unit_id: int) -> Any:
-    """Assignments (dropbox folders) in a course: id, name, due date, attachments."""
+    """Assignments (dropbox folders) in a course: id, name, due date, attachments, and
+    whether you've submitted (and your score, if graded)."""
     async def go():
-        return [_folder_summary(f) for f in await bs().dropbox_folders(org_unit_id)]
+        folders, status = await asyncio.gather(
+            bs().dropbox_folders(org_unit_id), _status_or_empty(org_unit_id))
+        return [_folder_summary(f) | status.get(f.get("Id"), {}) for f in folders]
     return await _run(go())
+
+
+async def _status_or_empty(ou: int) -> dict[int, dict]:
+    """Submission status from the assignments page; {} if that page can't be read."""
+    try:
+        return await bs().dropbox_status(ou)
+    except BrightspaceError:
+        return {}
 
 
 @mcp.tool()
 async def get_assignment(org_unit_id: int, folder_id: int) -> Any:
-    """One assignment's full instructions, due date, attachments and submission settings.
-
-    (Brightspace doesn't let students read their past submissions through the API;
-    check the assignment page for those.)
-    """
+    """One assignment's full instructions, due date, attachments, submission settings,
+    and whether you've submitted (number of submissions, score if graded)."""
     async def go():
-        f = await bs().dropbox_folder(org_unit_id, folder_id)
-        out = _folder_summary(f)
+        f, status = await asyncio.gather(
+            bs().dropbox_folder(org_unit_id, folder_id), _status_or_empty(org_unit_id))
+        out = _folder_summary(f) | status.get(folder_id, {})
         out["instructions"] = _text(f.get("CustomInstructions"), 20000)
         out.update(_submission_rules(f))
         out["score_out_of"] = (f.get("Assessment") or {}).get("ScoreDenominator")
@@ -208,7 +217,8 @@ async def course_content(org_unit_id: int) -> Any:
 
 @mcp.tool()
 async def upcoming(days: int = 14) -> Any:
-    """Calendar events (due dates, exams) across all courses for the next N days."""
+    """Calendar events (due dates, exams) across all courses for the next N days.
+    Assignment events say whether you've already submitted (submitted: true/false)."""
     async def go():
         now = datetime.now(timezone.utc)
         fmt = "%Y-%m-%dT%H:%M:%S.000Z"
@@ -217,13 +227,26 @@ async def upcoming(days: int = 14) -> Any:
             list(courses), now.strftime(fmt), (now + timedelta(days=days)).strftime(fmt)
         )
         items.sort(key=lambda e: e.get("StartDateTime") or "")
-        return [
-            {"title": e.get("Title"), "course": courses.get(e.get("OrgUnitId"), e.get("OrgUnitId")),
-             "start": e.get("StartDateTime"), "end": e.get("EndDateTime"),
-             "description": _text(e.get("Description"), 500),
-             "link": e.get("CalendarEventViewUrl")}
-            for e in items
-        ]
+
+        def dropbox_id(e):
+            ent = e.get("AssociatedEntity") or {}
+            return ent.get("AssociatedEntityId") if ent.get("AssociatedEntityType") == "D2L.LE.Dropbox.Dropbox" else None
+
+        ous = sorted({e.get("OrgUnitId") for e in items if dropbox_id(e)})
+        statuses = dict(zip(ous, await asyncio.gather(*(_status_or_empty(ou) for ou in ous))))
+        out = []
+        for e in items:
+            row = {"title": e.get("Title"), "course": courses.get(e.get("OrgUnitId"), e.get("OrgUnitId")),
+                   "start": e.get("StartDateTime"), "end": e.get("EndDateTime"),
+                   "description": _text(e.get("Description"), 500),
+                   "link": (e.get("AssociatedEntity") or {}).get("Link") or e.get("CalendarEventViewUrl")}
+            fid = dropbox_id(e)
+            st = statuses.get(e.get("OrgUnitId"), {}).get(fid) if fid else None
+            if st:
+                row["submitted"] = st["submitted"]
+                row["completion"] = st["completion"]
+            out.append(row)
+        return out
     return await _run(go())
 
 
@@ -439,6 +462,8 @@ async def gradescope_submit(
 @mcp.tool()
 async def due_soon(days: int = 7) -> Any:
     """Everything due in the next N days on Brightspace AND Gradescope, soonest first.
+    Each item has submitted: true / false / null (null = not something you hand in on
+    Brightspace or Gradescope, e.g. a quiz, discussion or a link elsewhere: check it yourself).
     Gradescope items you've already submitted are left out."""
     async def bs_part():
         try:
@@ -448,7 +473,8 @@ async def due_soon(days: int = 7) -> Any:
         if isinstance(items, dict):
             return [{"error": f"Brightspace: {items.get('error')}"}]
         return [{"platform": "Brightspace", "course": e["course"], "title": e["title"],
-                 "due": e["start"], "link": e.get("link")} for e in items]
+                 "due": e["start"], "submitted": e.get("submitted"),
+                 "link": e.get("link")} for e in items]
 
     gs_done: set[str] = set()
 
@@ -470,7 +496,7 @@ async def due_soon(days: int = 7) -> Any:
                     if now <= due <= horizon or (due < now <= late_due):
                         out.append({"platform": "Gradescope", "course": c["short_name"],
                                     "title": a["name"], "due": a["due"], "late_due": a["late_due"],
-                                    "overdue": due < now, "link": a["url"]})
+                                    "overdue": due < now, "submitted": False, "link": a["url"]})
             return out
         except (NotLoggedIn, GradescopeError) as e:
             return [{"error": f"Gradescope: {e}"}]
@@ -486,6 +512,7 @@ async def due_soon(days: int = 7) -> Any:
             continue
         seen.add(key)
         if x["platform"] == "Brightspace" and x["title"].strip().lower() in gs_done:
+            x["submitted"] = True
             x["note"] = "already submitted on Gradescope"
         items.append(x)
 

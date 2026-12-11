@@ -59,6 +59,36 @@ def filename_from(content_disposition: str) -> str | None:
     return unquote(m.group(1).strip()) if m else None
 
 
+def parse_dropbox_status(html: str) -> dict[int, dict]:
+    """Submission status per assignment from Brightspace's own assignments page.
+
+    The Valence API refuses to show students their submissions, but the page they
+    see lists "1 Submission, 1 File" / "Not Submitted" and the score for each one.
+    """
+    from bs4 import BeautifulSoup
+
+    out: dict[int, dict] = {}
+    for tr in BeautifulSoup(html, "html.parser").select("tr"):
+        cells = tr.find_all(["th", "td"], recursive=False)
+        link = tr.find("a", href=re.compile(r"[?&]db=\d+"))
+        if len(cells) < 2 or link is None:
+            continue
+        fid = int(re.search(r"[?&]db=(\d+)", link["href"]).group(1))
+        status = re.sub(r"\s+", " ", cells[1].get_text(" ", strip=True)).strip()
+        m = re.search(r"(\d+) Submissions?", status)
+        score = None
+        if len(cells) > 2:
+            score = re.sub(r"\s+", " ", cells[2].get_text(" ", strip=True)).strip()
+            score = re.sub(r"^-\s*/\s*[\d.]+\s*-?$", "", score).strip() or None  # "- / 300 -" = not graded
+        out[fid] = {
+            "submitted": bool(m) and int(m.group(1)) > 0,
+            "submissions": int(m.group(1)) if m else 0,
+            "completion": status or None,
+            "score": score,
+        }
+    return out
+
+
 def guess_mime(path: str | Path) -> str:
     return mimetypes.guess_type(str(path))[0] or "application/octet-stream"
 
@@ -198,6 +228,13 @@ class Brightspace:
 
     async def dropbox_folder(self, ou: int, folder_id: int) -> dict:
         return await self.get(await self.le(f"/{ou}/dropbox/folders/{folder_id}"))
+
+    async def dropbox_status(self, ou: int) -> dict[int, dict]:
+        r = await self.request(
+            "GET", "/d2l/lms/dropbox/user/folders_list.d2l",
+            params={"ou": ou, "isprv": 0}, headers={"Accept": "text/html"},
+        )
+        return parse_dropbox_status(r.text)
 
     async def my_grades(self, ou: int) -> Any:
         return await self.get(await self.le(f"/{ou}/grades/values/myGradeValues/"))

@@ -6,7 +6,7 @@ description: Check or act on Purdue coursework on Brightspace and Gradescope thr
 Use the `school` MCP tools to do what the user asked.
 
 If they just typed /school with nothing else, give a short check-in:
-1. `due_soon` (7 days): what's due on Brightspace and Gradescope, soonest first, with course, platform and local due time (America/Indiana/Indianapolis). Skip or mark items noted "already submitted on Gradescope".
+1. `due_soon` (7 days): what's due on Brightspace and Gradescope, soonest first, with course, platform and local due time (America/Indiana/Indianapolis). Use each item's `submitted` field: list the ones still to do first, then a short "already done" line for submitted ones. If `submitted` is null, say I should check that one myself (it's a quiz/discussion/outside link).
 2. One line per current course (Brightspace `list_courses` current=true).
 Keep it brief: a list, no commentary.
 

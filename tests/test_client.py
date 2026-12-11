@@ -225,3 +225,22 @@ def test_filename_from_header_is_decoded():
     assert filename_from('attachment; filename="a b.pdf"') == "a b.pdf"
     assert filename_from("attachment; filename=x.pdf; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf") == "résumé.pdf"
     assert filename_from("inline") is None
+
+
+DROPBOX_PAGE = """<table class="d2l-table"><tr><th>Assignment</th><th>Completion Status</th><th>Score</th></tr>
+<tr><th class="d_ich"><a href="/d2l/lms/dropbox/user/folder_submit_files.d2l?db=11&ou=7">PCB</a> Due on Oct 9</th>
+  <td class="d_gt"><a href="/d2l/lms/dropbox/user/folders_history.d2l?db=11&ou=7">1 Submission, 1 File</a></td>
+  <td class="d_gc">250 / 250 - A+</td><td></td></tr>
+<tr><th class="d_ich"><a href="/d2l/lms/dropbox/user/folder_submit_files.d2l?db=22&ou=7">Reflection</a></th>
+  <td class="d_gt"><a href="x?db=22">2 Submissions, 3 Files</a></td><td class="d_gc">- / 300 -</td></tr>
+<tr><th class="d_ich"><a href="/d2l/lms/dropbox/user/folder_submit_files.d2l?db=33&ou=7">Lab4</a></th>
+  <td class="d_gt">Not Submitted</td><td class="d_gc">- / 100 -</td></tr>
+</table>"""
+
+
+def test_parse_dropbox_status():
+    from brightspace_mcp.client import parse_dropbox_status
+    s = parse_dropbox_status(DROPBOX_PAGE)
+    assert s[11] == {"submitted": True, "submissions": 1, "completion": "1 Submission, 1 File", "score": "250 / 250 - A+"}
+    assert s[22]["submitted"] is True and s[22]["submissions"] == 2 and s[22]["score"] is None
+    assert s[33] == {"submitted": False, "submissions": 0, "completion": "Not Submitted", "score": None}
