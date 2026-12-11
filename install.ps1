@@ -1,6 +1,6 @@
 # School MCP installer (Brightspace + Gradescope) for Windows.
 #
-#   irm https://raw.githubusercontent.com/anishgowda0/brightspace-mcp/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/anishgowda0/school-mcp/main/install.ps1 | iex
 #
 # Re-run the same command to update. Installs into %LOCALAPPDATA%\school-mcp and
 # registers the "school" MCP server with Claude Code, Codex and Claude Desktop.
@@ -11,7 +11,7 @@
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # makes Invoke-WebRequest much faster on PS 5.1
-$Repo = 'anishgowda0/brightspace-mcp'
+$Repo = 'anishgowda0/school-mcp'
 $Branch = 'main'
 $Dir = if ($env:SCHOOL_MCP_DIR) { $env:SCHOOL_MCP_DIR } else { Join-Path $env:LOCALAPPDATA 'school-mcp' }
 
