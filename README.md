@@ -46,6 +46,12 @@ Brightspace's home page loads. Then register the server with Claude Code:
 claude mcp add --scope user brightspace -- C:\Users\anish\projects\brightspace-mcp\.venv\Scripts\brightspace-mcp.exe
 ```
 
+For Codex:
+
+```powershell
+codex mcp add brightspace -- C:\Users\anish\projects\brightspace-mcp\.venv\Scripts\brightspace-mcp.exe
+```
+
 ## How the login works
 
 - The browser profile and session (cookies and CSRF token) are kept in `~/.brightspace-mcp`,
