@@ -528,6 +528,9 @@ async def due_soon(days: int = 7) -> Any:
 # ---------------------------------------------------------------- entry
 def main() -> None:
     args = sys.argv[1:]
+    if args and args[0] == "setup":
+        from .setup_cmd import main as setup_main
+        sys.exit(setup_main(args[1:]))
     if args[:2] == ["login", "gradescope"]:
         s = asyncio.run(auth.gradescope_login(headless=False))
         if not s or not s.cookies:

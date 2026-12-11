@@ -29,8 +29,18 @@ def _lock() -> asyncio.Lock:
     return _browser_lock
 
 
+def config() -> dict:
+    """Settings saved by `school-mcp setup` (~/.brightspace-mcp/config.json)."""
+    try:
+        return json.loads((state_dir() / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def host() -> str:
-    return os.environ.get("BRIGHTSPACE_HOST", DEFAULT_HOST).rstrip("/")
+    """Brightspace address: $BRIGHTSPACE_HOST, else the one saved by setup, else Purdue's."""
+    h = os.environ.get("BRIGHTSPACE_HOST") or config().get("brightspace_host") or DEFAULT_HOST
+    return h.rstrip("/")
 
 
 def state_dir() -> Path:
