@@ -91,11 +91,39 @@ def _gs_logged_in(url: str) -> bool:
     return url.startswith(GRADESCOPE + "/") and ("/account" in url or "/courses" in url)
 
 
+def _missing_browser(e: Exception) -> bool:
+    msg = str(e)
+    return ("Executable doesn't exist" in msg or "is not found at" in msg
+            or ("playwright install" in msg.lower()))
+
+
+async def _open_profile(p, headless: bool):
+    """Launch the login browser: Playwright's Chromium if installed, else the user's own
+    Chrome or Edge, else download Chromium once (e.g. when installed as a Claude Desktop
+    extension, which installs the Python packages but not the browser)."""
+    try:
+        return await p.chromium.launch_persistent_context(str(profile_dir()), headless=headless)
+    except Exception as e:  # noqa: BLE001 - Playwright raises a generic Error
+        if not _missing_browser(e):
+            raise
+    for channel in ("chrome", "msedge"):
+        try:
+            return await p.chromium.launch_persistent_context(
+                str(state_dir() / f"profile-{channel}"), headless=headless, channel=channel)
+        except Exception:  # noqa: BLE001 - channel not installed
+            continue
+    import subprocess
+    import sys
+    subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return await p.chromium.launch_persistent_context(str(profile_dir()), headless=headless)
+
+
 async def _login(start: str, cookie_base: str, ok, headless: bool, csrf_js: str | None, site: str):
     from playwright.async_api import async_playwright
 
     async with _lock(), async_playwright() as p:
-        ctx = await p.chromium.launch_persistent_context(str(profile_dir()), headless=headless)
+        ctx = await _open_profile(p, headless)
         try:
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             await page.goto(start, wait_until="domcontentloaded")
