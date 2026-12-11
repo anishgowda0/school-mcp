@@ -82,7 +82,7 @@ the multipart submission body and the preview/confirm flow.
 
 ## Slash command
 
-`commands/brightspace.md` is a `/brightspace` command. Copy it to `~/.claude/commands/` for
+`skills/brightspace/SKILL.md` is a `/brightspace` command. Copy the folder to `~/.claude/skills/` for
 Claude Code (`/brightspace`) or `~/.codex/prompts/` for Codex (`/prompts:brightspace`).
 With no arguments it lists what's due this week; otherwise it does what you ask, e.g.
 `/brightspace grades in 339`.
