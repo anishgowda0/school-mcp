@@ -1,0 +1,19 @@
+---
+name: school
+description: Check or act on Purdue coursework on Brightspace and Gradescope through the "school" MCP server - what's due, grades and scores, assignments, announcements, course files, and submitting work. Use when the user runs /school or asks about their classes, deadlines, grades, Brightspace, Gradescope, or turning something in.
+---
+
+Use the `school` MCP tools to do what the user asked.
+
+If they just typed /school with nothing else, give a short check-in:
+1. `due_soon` (7 days): what's due on Brightspace and Gradescope, soonest first, with course, platform and local due time (America/Indiana/Indianapolis). Skip or mark items noted "already submitted on Gradescope".
+2. One line per current course (Brightspace `list_courses` current=true).
+Keep it brief: a list, no commentary.
+
+Rules:
+- Brightspace tools are unprefixed (`list_courses`, `list_assignments`, `get_assignment`, `grades`, `announcements`, `course_content`, `download_file`, `submit_assignment`); Gradescope tools start with `gradescope_`. If I don't say which site, check both where it makes sense (e.g. grades: Brightspace grades plus Gradescope scores).
+- Find course and assignment IDs yourself; match course names loosely (e.g. "339" means ECET 33900, "255" means CNIT 25501).
+- Show dates in my local time, not UTC.
+- Submitting (either site): call the submit tool without a token first and show me the preview (course, assignment, due dates, files, warnings). Only submit after I clearly say yes to that exact preview. Never submit on your own. Afterwards tell me to check it on the site.
+- If a tool says I'm not logged in, tell me a login window will open (or to run `brightspace-mcp login` / `brightspace-mcp login gradescope`).
+- If the school tools aren't available in this session, say so and tell me to start a new session (or fully restart the app) so the MCP server loads.

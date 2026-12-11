@@ -1,4 +1,4 @@
-"""MCP server exposing Brightspace to Claude."""
+"""MCP server exposing Brightspace and Gradescope to Claude."""
 from __future__ import annotations
 
 import asyncio
@@ -14,9 +14,19 @@ from mcp.server.mcpserver import MCPServer
 
 from . import auth
 from .client import Brightspace, BrightspaceError, NotLoggedIn
+from .gradescope import Gradescope, GradescopeError
 
-mcp = MCPServer("brightspace")
+mcp = MCPServer(
+    "school",
+    instructions=(
+        "Purdue coursework on Brightspace and Gradescope. Brightspace tools are unprefixed "
+        "(list_courses, list_assignments, grades, ...); Gradescope tools start with "
+        "gradescope_. due_soon covers both. Submissions always preview first; only submit "
+        "after the user approves that exact preview."
+    ),
+)
 _bs: Brightspace | None = None
+_gs: Gradescope | None = None
 
 
 def bs() -> Brightspace:
@@ -24,6 +34,13 @@ def bs() -> Brightspace:
     if _bs is None:
         _bs = Brightspace()
     return _bs
+
+
+def gs() -> Gradescope:
+    global _gs
+    if _gs is None:
+        _gs = Gradescope()
+    return _gs
 
 
 def _text(rich: Any, limit: int = 4000) -> str | None:
@@ -78,7 +95,7 @@ async def _run(coro):
         return await coro
     except NotLoggedIn as e:
         return {"error": str(e)}
-    except BrightspaceError as e:
+    except (BrightspaceError, GradescopeError) as e:
         return {"error": str(e)}
 
 
@@ -315,9 +332,183 @@ async def submit_assignment(
     return await _run(go())
 
 
+# ---------------------------------------------------------------- gradescope
+def _gs_term_courses(courses: list[dict], all_terms: bool) -> list[dict]:
+    if all_terms or not courses:
+        return courses
+    latest = courses[0]["term"]  # Gradescope lists the newest term first
+    return [c for c in courses if c["term"] == latest]
+
+
+@mcp.tool()
+async def gradescope_courses(all_terms: bool = False) -> Any:
+    """Your Gradescope courses (course_id, name, term). Only the newest term unless all_terms."""
+    async def go():
+        return _gs_term_courses(await gs().courses(), all_terms)
+    return await _run(go())
+
+
+@mcp.tool()
+async def gradescope_assignments(course_id: int) -> Any:
+    """Assignments in a Gradescope course: status/score, lateness, due and late-due dates."""
+    return await _run(gs().assignments(course_id))
+
+
+@mcp.tool()
+async def gradescope_submission(course_id: int, assignment_id: int, submission_id: int | None = None) -> Any:
+    """Your submission for a Gradescope assignment: total and per-question scores, grader
+    comments, when it was submitted and how late."""
+    return await _run(gs().submission(course_id, assignment_id, submission_id))
+
+
+def _gs_method(fmt: str | None, paths: list[Path]) -> str:
+    if fmt == "code":
+        return "files"
+    if len(paths) == 1 and paths[0].suffix.lower() == ".pdf":
+        return "pdf"
+    return "files"
+
+
+@mcp.tool()
+async def gradescope_submit(
+    course_id: int,
+    assignment_id: int,
+    file_paths: list[str],
+    confirm_token: str | None = None,
+) -> Any:
+    """Turn in files on Gradescope. Two steps, exactly like submit_assignment:
+    first call without confirm_token returns a preview and a token (nothing is submitted);
+    call again with that token only after the user approves the preview.
+    A single PDF is uploaded as a PDF submission (you may still need to match pages to
+    questions on the Gradescope site); anything else is uploaded as files (code assignments).
+    """
+    paths = [Path(p).expanduser() for p in file_paths]
+    missing = [str(p) for p in paths if not p.is_file()]
+    if missing:
+        return {"error": f"Files not found: {missing}"}
+    if not paths:
+        return {"error": "No files given."}
+
+    async def go():
+        assignments = await gs().assignments(course_id)
+        a = next((x for x in assignments if x["assignment_id"] == assignment_id), None)
+        fmt = await gs().submission_format(course_id, assignment_id) if a and a["submission_id"] else None
+        method = _gs_method(fmt, paths)
+        token = _confirm_token(course_id, assignment_id, f"gradescope|{method}", paths)
+        if confirm_token != token:
+            warnings = []
+            if a is None:
+                warnings.append("This assignment id wasn't found in the course's list.")
+            if a and a["submission_id"]:
+                warnings.append("You already have a submission; this replaces it as your active one.")
+            now = datetime.now(timezone.utc).isoformat()
+            if a and (a["late_due"] or a["due"]) and (a["late_due"] or a["due"]) < now:
+                warnings.append("The (late) due date has passed; Gradescope will probably refuse it.")
+            elif a and a["due"] and a["due"] < now:
+                warnings.append("The due date has passed; this will be marked late.")
+            if method == "pdf":
+                warnings.append("PDF uploads may need pages matched to questions on gradescope.com afterwards.")
+            if method == "files" and len(paths) == 1 and paths[0].suffix.lower() == ".pdf" and fmt == "code":
+                warnings.append("This is a code assignment; the PDF will be uploaded as a plain file.")
+            return {
+                "submitted": False,
+                "preview": {
+                    "platform": "Gradescope",
+                    "course_id": course_id,
+                    "assignment": a["name"] if a else assignment_id,
+                    "due": a and a["due"],
+                    "late_due": a and a["late_due"],
+                    "current_status": a and (a["score"] or a["status"]),
+                    "upload_as": method,
+                    "files": [{"name": p.name, "bytes": p.stat().st_size} for p in paths],
+                    "warnings": warnings,
+                },
+                "confirm_token": token,
+                "note": "Nothing was submitted. Show this preview to the user and call again "
+                        "with confirm_token only if they say to submit."
+                        if confirm_token is None else
+                        "confirm_token did not match these files/arguments; nothing was submitted.",
+            }
+        result = await gs().submit(course_id, assignment_id, paths, method)
+        return {"submitted": True, "assignment": a["name"] if a else assignment_id, **result,
+                "check": "Open submission_url (or the assignment) on gradescope.com to confirm it arrived."}
+    return await _run(go())
+
+
+# ---------------------------------------------------------------- both
+@mcp.tool()
+async def due_soon(days: int = 7) -> Any:
+    """Everything due in the next N days on Brightspace AND Gradescope, soonest first.
+    Gradescope items you've already submitted are left out."""
+    async def bs_part():
+        try:
+            items = await upcoming(days)
+        except Exception as e:  # keep the other platform's results
+            return [{"error": f"Brightspace: {e}"}]
+        if isinstance(items, dict):
+            return [{"error": f"Brightspace: {items.get('error')}"}]
+        return [{"platform": "Brightspace", "course": e["course"], "title": e["title"],
+                 "due": e["start"], "link": e.get("link")} for e in items]
+
+    gs_done: set[str] = set()
+
+    async def gs_part():
+        try:
+            now = datetime.now(timezone.utc)
+            horizon = now + timedelta(days=days)
+            courses = _gs_term_courses(await gs().courses(), False)
+            out = []
+            for c in courses:
+                for a in await gs().assignments(c["course_id"]):
+                    if a["submission_id"] or a["status"] not in (None, "No Submission"):
+                        gs_done.add(a["name"].strip().lower())
+                        continue
+                    if not a["due"]:
+                        continue
+                    due = datetime.fromisoformat(a["due"])
+                    late_due = datetime.fromisoformat(a["late_due"]) if a["late_due"] else due
+                    if now <= due <= horizon or (due < now <= late_due):
+                        out.append({"platform": "Gradescope", "course": c["short_name"],
+                                    "title": a["name"], "due": a["due"], "late_due": a["late_due"],
+                                    "overdue": due < now, "link": a["url"]})
+            return out
+        except (NotLoggedIn, GradescopeError) as e:
+            return [{"error": f"Gradescope: {e}"}]
+
+    b, g = await asyncio.gather(bs_part(), gs_part())
+    errors = [x["error"] for x in b + g if "error" in x]
+    items, seen = [], set()
+    for x in b + g:
+        if "error" in x:
+            continue
+        key = (x["platform"], x["course"], x["title"], x["due"])
+        if key in seen:  # Brightspace's calendar repeats some events
+            continue
+        seen.add(key)
+        if x["platform"] == "Brightspace" and x["title"].strip().lower() in gs_done:
+            x["note"] = "already submitted on Gradescope"
+        items.append(x)
+
+    def when(x):
+        try:
+            return datetime.fromisoformat(x["due"].replace("Z", "+00:00"))
+        except (AttributeError, ValueError):
+            return datetime.max.replace(tzinfo=timezone.utc)
+    items.sort(key=when)
+    return {"items": items, "errors": errors or None}
+
+
 # ---------------------------------------------------------------- entry
 def main() -> None:
     args = sys.argv[1:]
+    if args[:2] == ["login", "gradescope"]:
+        s = asyncio.run(auth.gradescope_login(headless=False))
+        if not s or not s.cookies:
+            sys.exit("Login did not finish.")
+        s.save()
+        n = len(asyncio.run(Gradescope(session=s).courses()))
+        print(f"Logged in to Gradescope ({n} courses).")
+        return
     if args and args[0] == "login":
         s = asyncio.run(auth.browser_login(headless=False))
         if not s or not s.cookies:
