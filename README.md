@@ -79,3 +79,10 @@ the multipart submission body and the preview/confirm flow.
 - API versions are read from `/d2l/api/versions/`, with fallback to LP 1.43 / LE 1.74.
 - Follow your school's acceptable-use policy. This only does what you could do yourself in the
   browser, and only for your own account.
+
+## Slash command
+
+`commands/brightspace.md` is a `/brightspace` command. Copy it to `~/.claude/commands/` for
+Claude Code (`/brightspace`) or `~/.codex/prompts/` for Codex (`/prompts:brightspace`).
+With no arguments it lists what's due this week; otherwise it does what you ask, e.g.
+`/brightspace grades in 339`.
