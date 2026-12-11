@@ -6,7 +6,8 @@ import mimetypes
 import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable
-from urllib.parse import parse_qs, urlparse
+import re
+from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
 
@@ -48,6 +49,14 @@ def build_submission(
         out += data + crlf
     out += b"--" + boundary.encode() + b"--" + crlf
     return bytes(out), f"multipart/mixed; boundary={boundary}"
+
+
+def filename_from(content_disposition: str) -> str | None:
+    """File name from a Content-Disposition header; Brightspace percent-encodes it."""
+    m = re.search(r"filename\*\s*=\s*(?:[\w-]+)?''([^;]+)", content_disposition, re.I)
+    if not m:
+        m = re.search(r'filename\s*=\s*"?([^";]+)"?', content_disposition, re.I)
+    return unquote(m.group(1).strip()) if m else None
 
 
 def guess_mime(path: str | Path) -> str:
@@ -226,11 +235,7 @@ class Brightspace:
 
     async def download(self, path: str) -> tuple[bytes, str | None]:
         r = await self.request("GET", path)
-        name = None
-        cd = r.headers.get("content-disposition", "")
-        if "filename=" in cd:
-            name = cd.split("filename=")[-1].strip().strip('"').split(";")[0]
-        return r.content, name
+        return r.content, filename_from(r.headers.get("content-disposition", ""))
 
     async def topic_file(self, ou: int, topic_id: int) -> tuple[bytes, str | None]:
         return await self.download(await self.le(f"/{ou}/content/topics/{topic_id}/file"))

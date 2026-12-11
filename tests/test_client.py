@@ -217,3 +217,11 @@ async def test_events_send_org_units_and_follow_bookmark():
     ev = await c.my_events([1, 2], "s", "e")
     assert [x["Title"] for x in ev] == ["a", "b"]
     assert seen[0]["orgUnitIdsCSV"] == "1,2" and seen[1]["bookmark"] == "x+y"
+
+
+def test_filename_from_header_is_decoded():
+    from brightspace_mcp.client import filename_from
+    assert filename_from('attachment; filename=ECET%2027000%20-%20Self%20Reflection.docx') == "ECET 27000 - Self Reflection.docx"
+    assert filename_from('attachment; filename="a b.pdf"') == "a b.pdf"
+    assert filename_from("attachment; filename=x.pdf; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf") == "résumé.pdf"
+    assert filename_from("inline") is None
