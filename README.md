@@ -20,6 +20,7 @@ Ask things like:
 - *"What's my grade in 339?"* gives Brightspace grades plus Gradescope scores per question.
 - *"Download the files for HW9"* saves the attachments and course files.
 - *"Submit `hw9.pdf` to HW9"* shows a preview first and only submits when you say yes.
+- *"Plan my last three semesters"* (Purdue) drafts a plan and checks it against your real degree audit.
 
 **No API keys and nothing to configure.** You log in once in a normal browser window with your
 school's SSO and Duo. The server reuses that session, so it can only do what you could do yourself.
@@ -69,8 +70,28 @@ you ask something.
 | Course files (download) | ✅ | |
 | Submit work (preview first, you approve) | ✅ | ✅ PDF or files |
 
+### Purdue: your whole degree
+
+At Purdue it also signs in to myPurdue with the same login, so you can ask:
+- *"What do I still need to graduate?"* reads your myPurduePlan audit and lists the exact courses that count.
+- *"Plan my last three semesters, 15 credits each"* tests the draft against the real audit. It flags
+  unmet prerequisites, courses that count toward nothing, and courses the audit still lists but
+  Purdue hasn't offered in the last two years.
+- *"What if I switched to Computer Science?"* or *"added an Economics minor?"* runs a What-If audit.
+- *"Show my transcript"*, *"Do I have any holds?"*, *"When are my finals?"*
+- *"Find an open STAT 301 that fits my spring schedule"* searches live sections, seats and times.
+- *"Which Indiana colleges have a class that transfers as Calc 3?"* looks up transfer equivalents.
+
+It also uses [BoilerClasses](https://boilerclasses.com), so you can ask:
+- *"How hard is ECET 339, and who should I take it with?"* shows past grades by professor and their ratings.
+- *"Which of my selectives has the best average GPA?"* compares every option your audit allows.
+- *"Find an easy humanities gen-ed for spring"* searches by gen-ed, GPA and term.
+
+All of this only reads. It can't register you, drop a class, or save a plan to your record, and
+it isn't official: confirm plans with your advisor.
+
 <details>
-<summary>All 14 tools</summary>
+<summary>All 32 tools</summary>
 
 | Tool | What it does |
 |---|---|
@@ -88,6 +109,25 @@ you ask something.
 | `gradescope_assignments` | Status or score, lateness, due and late-due dates |
 | `gradescope_submission` | Total and per-question scores, grader comments |
 | `gradescope_submit` | Turns in files on Gradescope (preview first) |
+| **Purdue only** | |
+| `degree_audit` | Degree progress, what's still needed and which courses count |
+| `check_degree_plan` | Tests future semesters against your audit: progress, prerequisites, whether courses are really offered |
+| `what_if_degree` | Audit against another major, minor or catalog year |
+| `saved_degree_plans` | Plans saved in myPurduePlan |
+| `transcript` | Unofficial transcript with GPA by term, transfer credit and totals |
+| `term_grades` | Midterm and final grades from the registrar |
+| `student_profile` | Holds, standing, advisor, registration status, GPA |
+| `class_schedule` | Registered classes for any term, with times and rooms |
+| `exam_schedule` | Your finals and evening exams |
+| `search_classes` | Schedule of classes: open seats, times, instructors, CRNs |
+| `class_details` | One section's seats, prerequisites and restrictions |
+| `course_info` | Description, prerequisites, whether you meet them, recent terms offered |
+| `textbooks` | Books for your classes |
+| `transfer_credit` | Courses elsewhere that transfer as a Purdue course |
+| `course_grades` | Past grades in a course by professor, plus Rate My Professors scores (BoilerClasses) |
+| `compare_courses` | Courses side by side by average GPA |
+| `find_courses` | Courses by topic, gen-ed, minimum GPA, term or level |
+| `professor_rating` | A professor's Rate My Professors score |
 </details>
 
 ### Submitting safely
@@ -100,7 +140,9 @@ questions on the site.
 
 ## Privacy
 
-- Everything runs **on your computer**. It talks only to your Brightspace and to Gradescope.
+- Everything runs **on your computer**. It talks only to your Brightspace, to Gradescope and,
+  at Purdue, to myPurdue and BoilerClasses (which only gets course codes, search words and
+  professor names, never anything about you).
 - Logins are kept in `~/.brightspace-mcp` as a browser profile and session cookies. Your password
   is never seen or stored. Treat that folder like a password, because anyone who copies it can act
   as you until the sessions expire.
@@ -143,7 +185,11 @@ python scripts/build_mcpb.py               # build dist/school-mcp.mcpb (needs N
 - **Brightspace** uses its REST API (Valence) with your session. Submission status comes from
   Brightspace's own assignments page, because the API hides it from students.
 - **Gradescope** has no student API, so the server reads the same pages the site shows you.
-- The `/school` command lives in `src/brightspace_mcp/skill/SKILL.md`.
+- **myPurdue** is several apps behind one sign-in (Degree Works, Banner, UniTime and others). The
+  server makes the same requests their pages make, with a separate session for each.
+- **BoilerClasses** has a public JSON API. Its data is refreshed weekly and comes from
+  [BoilerGrades](https://github.com/eduxstad/boiler-grades). Answers are cached for an hour.
+- The `/school` command lives in `src/brightspace_mcp/skill/SKILL.md`; `PURDUE.md` is added for Purdue.
 - The tests use mocked HTTP and made-up pages.
 
 Page changes on either site can break the parts that read pages. Issues and pull requests are welcome.

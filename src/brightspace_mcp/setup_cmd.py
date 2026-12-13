@@ -132,13 +132,25 @@ def register_codex(command: str) -> str:
 
 
 # ------------------------------------------------------------ /school skill
-def skill_text() -> str:
-    return resources.files("brightspace_mcp").joinpath("skill/SKILL.md").read_text(encoding="utf-8")
+PURDUE_TRIGGERS = (
+    " Also covers a Purdue degree through myPurdue: degree audit, planning future semesters, changing "
+    "major or adding a minor, transcript, holds, class schedule, finals, class search and prerequisites, "
+    "textbooks, transfer credit, and how hard a course or professor is (past grades, ratings).")
 
 
-def chat_skill_text() -> str:
+def skill_text(purdue: bool = False) -> str:
+    """The /school instructions; purdue adds the myPurdue tools, which other schools don't have."""
+    files = resources.files("brightspace_mcp")
+    s = files.joinpath("skill/SKILL.md").read_text(encoding="utf-8")
+    if purdue:
+        s = re.sub(r"^(description:.*)$", lambda m: m[1] + PURDUE_TRIGGERS, s, count=1, flags=re.M)
+        s = s.rstrip("\n") + "\n" + files.joinpath("skill/PURDUE.md").read_text(encoding="utf-8")
+    return s
+
+
+def chat_skill_text(purdue: bool = False) -> str:
     """Version for Claude chat uploads: no $ARGUMENTS / argument-hint."""
-    s = skill_text()
+    s = skill_text(purdue)
     s = re.sub(r"^argument-hint:.*\n", "", s, flags=re.M)
     s = s.replace("Use the `school` MCP tools for this request: $ARGUMENTS",
                   "Use the `school` MCP tools to do what the user asked.")
@@ -148,11 +160,12 @@ def chat_skill_text() -> str:
 
 def install_skills(home: Path | None = None) -> list[str]:
     home = home or Path.home()
+    purdue = auth.is_purdue()
     done = []
     if (home / ".claude").is_dir() or shutil.which("claude"):
         d = home / ".claude/skills" / NAME
         d.mkdir(parents=True, exist_ok=True)
-        (d / "SKILL.md").write_text(skill_text(), encoding="utf-8")
+        (d / "SKILL.md").write_text(skill_text(purdue), encoding="utf-8")
         old = home / ".claude/skills/brightspace"
         if (old / "SKILL.md").exists() and "brightspace MCP server" in (old / "SKILL.md").read_text(encoding="utf-8"):
             shutil.rmtree(old)
@@ -160,11 +173,11 @@ def install_skills(home: Path | None = None) -> list[str]:
     if (home / ".codex").is_dir() or shutil.which("codex"):
         d = home / ".codex/prompts"
         d.mkdir(parents=True, exist_ok=True)
-        (d / f"{NAME}.md").write_text(skill_text(), encoding="utf-8")
+        (d / f"{NAME}.md").write_text(skill_text(purdue), encoding="utf-8")
         done.append(f"Codex: /prompts:school ({d / (NAME + '.md')})")
     z = auth.state_dir() / "school-skill.zip"
     with zipfile.ZipFile(z, "w") as f:
-        f.writestr("school/SKILL.md", chat_skill_text())
+        f.writestr("school/SKILL.md", chat_skill_text(purdue))
     done.append(f"Claude chat: upload {z} under Settings > Capabilities > Skills (optional)")
     return done
 
@@ -178,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-register", action="store_true", help="don't touch Claude/Codex settings")
     args = ap.parse_args(argv)
 
-    say("== School MCP setup (Brightspace + Gradescope) ==")
+    say("== School MCP setup ==")
     cfg = auth.config()
     host = normalize_host(args.host or ask(
         "Your school's Brightspace address", cfg.get("brightspace_host") or auth.DEFAULT_HOST, args.yes))
@@ -227,6 +240,14 @@ def main(argv: list[str] | None = None) -> int:
                 say(f"  Gradescope: logged in ({n} courses)")
             else:
                 say("  Gradescope: login didn't finish; run `school-mcp login gradescope` later.")
+        if auth.is_purdue() and yes("Connect myPurdue too (degree audit, transcript, class search)", args.yes):
+            from .mypurdue import login_all
+            try:
+                done = asyncio.run(login_all())
+                say(f"  myPurdue: logged in ({len(done)} of {len(auth.MYPURDUE_APPS)} parts)")
+            except Exception as e:  # each tool signs in again by itself when needed
+                say(f"  myPurdue: login didn't finish ({str(e).splitlines()[0][:120]}); "
+                    "run `school-mcp login mypurdue` later.")
 
     say("\nDone. Fully quit and reopen Claude Desktop (tray icon > Quit), and start new")
     say("Claude Code / Codex sessions, to load the `school` tools. Then try: \"what's due this week?\"")

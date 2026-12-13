@@ -1,9 +1,10 @@
-"""MCP server exposing Brightspace and Gradescope to Claude."""
+"""MCP server exposing Brightspace, Gradescope and (at Purdue) myPurdue to Claude."""
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import html
+import logging
 import re
 import sys
 from datetime import datetime, timedelta, timezone
@@ -23,8 +24,22 @@ mcp = MCPServer(
         "(list_courses, list_assignments, grades, ...); Gradescope tools start with "
         "gradescope_. due_soon covers both. Submissions always preview first; only submit "
         "after the user approves that exact preview."
+        + (" myPurdue tools cover the degree itself: degree_audit (what's left to graduate), "
+           "check_degree_plan (test future semesters against the real requirements), what_if_degree "
+           "(change major / add a minor), transcript, term_grades, student_profile (holds, standing), "
+           "class_schedule, exam_schedule, search_classes, class_details, course_info, textbooks, "
+           "transfer_credit. They only read: they can't register, drop or save a plan. When planning, "
+           "start from degree_audit and check every proposed plan with check_degree_plan. "
+           "BoilerClasses tools show how past students did: course_grades (by professor), "
+           "compare_courses (choose among options), find_courses (by gen-ed or GPA), professor_rating."
+           if auth.is_purdue() else "")
     ),
 )
+logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines put student IDs in app logs
+if auth.is_purdue():
+    from . import boilerclasses, mypurdue_tools
+    mypurdue_tools.register(mcp)
+    boilerclasses.register(mcp)
 _bs: Brightspace | None = None
 _gs: Gradescope | None = None
 
@@ -538,6 +553,10 @@ def main() -> None:
         s.save()
         n = len(asyncio.run(Gradescope(session=s).courses()))
         print(f"Logged in to Gradescope ({n} courses).")
+        return
+    if args[:2] == ["login", "mypurdue"]:
+        from .mypurdue import login_all
+        print("Logged in to myPurdue: " + ", ".join(asyncio.run(login_all())) + ".")
         return
     if args and args[0] == "login":
         s = asyncio.run(auth.browser_login(headless=False))
