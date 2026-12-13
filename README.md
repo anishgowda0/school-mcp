@@ -34,7 +34,7 @@ Brightspace, Gradescope, myPurdue, myPurduePlan and BoilerClasses, from one chat
 - *"Find an easy humanities gen-ed for spring with open seats."*
 - *"Which Indiana colleges have a class that transfers as Calc 3?"*
 
-**No API keys and nothing to configure.** You log in once with your Purdue account and Duo in a normal
+**No API keys and nothing to configure.** You log in once with your Purdue account and Microsoft Authenticator in a normal
 browser window. The server reuses that login, so it can only do what you could do yourself.
 
 ## Install
@@ -150,7 +150,7 @@ questions on the site.
   is never seen or stored. Treat that folder like a password, because anyone who copies it can act
   as you until the sessions expire.
 - Logins expire now and then. It signs in again by itself when it can, and opens a login window when
-  Purdue wants your password or Duo.
+  Purdue wants your password or Microsoft Authenticator.
 
 ## FAQ
 
