@@ -3,8 +3,8 @@ import json
 import httpx
 import pytest
 
-from brightspace_mcp import auth, server
-from brightspace_mcp.client import Brightspace, NotLoggedIn, build_submission
+from school_mcp import auth, server
+from school_mcp.client import Brightspace, NotLoggedIn, build_submission
 
 BASE = "https://example.brightspace.com"
 VERSIONS = [{"ProductCode": "lp", "LatestVersion": "1.50"},
@@ -101,7 +101,7 @@ async def test_post_sends_csrf_and_body():
 
 
 async def test_expired_session_refreshes_once(tmp_path, monkeypatch):
-    monkeypatch.setenv("BRIGHTSPACE_MCP_HOME", str(tmp_path))
+    monkeypatch.setenv("SCHOOL_MCP_HOME", str(tmp_path))
     calls = []
 
     async def refresher(headless):
@@ -181,7 +181,7 @@ def test_text_strips_html():
 
 
 async def test_403_with_live_session_is_not_a_relogin():
-    from brightspace_mcp.client import BrightspaceError
+    from school_mcp.client import BrightspaceError
     calls = []
 
     async def refresher(headless):
@@ -220,7 +220,7 @@ async def test_events_send_org_units_and_follow_bookmark():
 
 
 def test_filename_from_header_is_decoded():
-    from brightspace_mcp.client import filename_from
+    from school_mcp.client import filename_from
     assert filename_from('attachment; filename=ECET%2027000%20-%20Self%20Reflection.docx') == "ECET 27000 - Self Reflection.docx"
     assert filename_from('attachment; filename="a b.pdf"') == "a b.pdf"
     assert filename_from("attachment; filename=x.pdf; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf") == "résumé.pdf"
@@ -239,7 +239,7 @@ DROPBOX_PAGE = """<table class="d2l-table"><tr><th>Assignment</th><th>Completion
 
 
 def test_parse_dropbox_status():
-    from brightspace_mcp.client import parse_dropbox_status
+    from school_mcp.client import parse_dropbox_status
     s = parse_dropbox_status(DROPBOX_PAGE)
     assert s[11] == {"submitted": True, "submissions": 1, "completion": "1 Submission, 1 File", "score": "250 / 250 - A+"}
     assert s[22]["submitted"] is True and s[22]["submissions"] == 2 and s[22]["score"] is None

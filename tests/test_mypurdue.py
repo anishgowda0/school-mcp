@@ -4,12 +4,12 @@ from datetime import date
 import httpx
 import pytest
 
-from brightspace_mcp import auth, mypurdue as m, mypurdue_tools as t
+from school_mcp import auth, mypurdue as m, mypurdue_tools as t
 
 
 @pytest.fixture(autouse=True)
 def _tmp_state(tmp_path, monkeypatch):
-    monkeypatch.setenv("BRIGHTSPACE_MCP_HOME", str(tmp_path))
+    monkeypatch.setenv("SCHOOL_MCP_HOME", str(tmp_path))
     monkeypatch.setattr(m, "RETRY_DELAY", 0)
 
 

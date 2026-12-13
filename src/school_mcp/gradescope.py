@@ -171,7 +171,7 @@ class Gradescope:
                 self.session = s
                 s.save()
                 return
-        raise NotLoggedIn("Not logged in to Gradescope. Run `brightspace-mcp login gradescope` "
+        raise NotLoggedIn("Not logged in to Gradescope. Run `school-mcp login gradescope` "
                           "and sign in with Purdue in the window that opens.")
 
     def _client(self) -> httpx.AsyncClient:
@@ -189,7 +189,7 @@ class Gradescope:
                 await self._refresh()
                 continue
             if to_login:
-                raise NotLoggedIn("Gradescope login didn't stick; run `brightspace-mcp login gradescope`.")
+                raise NotLoggedIn("Gradescope login didn't stick; run `school-mcp login gradescope`.")
             return r
         raise AssertionError("unreachable")
 

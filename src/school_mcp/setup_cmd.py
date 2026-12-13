@@ -49,7 +49,7 @@ def normalize_host(h: str) -> str:
 def server_command() -> str:
     """The console script that starts the server (in the same environment as this code)."""
     scripts = Path(sys.executable).parent
-    for name in ("school-mcp.exe", "school-mcp", "brightspace-mcp.exe", "brightspace-mcp"):
+    for name in ("school-mcp.exe", "school-mcp"):
         if (scripts / name).exists():
             return str(scripts / name)
     return str(scripts / ("school-mcp.exe" if os.name == "nt" else "school-mcp"))
@@ -140,7 +140,7 @@ PURDUE_TRIGGERS = (
 
 def skill_text(purdue: bool = False) -> str:
     """The /school instructions; purdue adds the myPurdue tools, which other schools don't have."""
-    files = resources.files("brightspace_mcp")
+    files = resources.files("school_mcp")
     s = files.joinpath("skill/SKILL.md").read_text(encoding="utf-8")
     if purdue:
         s = re.sub(r"^(description:.*)$", lambda m: m[1] + PURDUE_TRIGGERS, s, count=1, flags=re.M)
@@ -185,7 +185,7 @@ def install_skills(home: Path | None = None) -> list[str]:
 # ------------------------------------------------------------ main
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="school-mcp setup", description=__doc__)
-    ap.add_argument("--host", help="Brightspace address, e.g. https://purdue.brightspace.com")
+    ap.add_argument("--host", help="Brightspace address if you're not at Purdue, e.g. https://yourschool.brightspace.com")
     ap.add_argument("--yes", "-y", action="store_true", help="accept defaults, don't ask")
     ap.add_argument("--no-login", action="store_true", help="skip opening the login windows")
     ap.add_argument("--no-register", action="store_true", help="don't touch Claude/Codex settings")
@@ -193,11 +193,10 @@ def main(argv: list[str] | None = None) -> int:
 
     say("== School MCP setup ==")
     cfg = auth.config()
-    host = normalize_host(args.host or ask(
-        "Your school's Brightspace address", cfg.get("brightspace_host") or auth.DEFAULT_HOST, args.yes))
+    host = normalize_host(args.host or cfg.get("brightspace_host") or auth.DEFAULT_HOST)
     cfg["brightspace_host"] = host
     (auth.state_dir() / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
-    say(f"Brightspace: {host}")
+    say(f"Brightspace: {host}" + ("" if args.host else "  (another school? add --host https://...)"))
 
     command = server_command()
     if not args.no_register:

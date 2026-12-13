@@ -4,7 +4,7 @@ import html as htmllib
 import httpx
 import pytest
 
-from brightspace_mcp import auth, gradescope as g, server
+from school_mcp import auth, gradescope as g, server
 
 ACCOUNT = """
 <div class="courseList">
@@ -94,7 +94,7 @@ def make(handler, refresher=None):
 
 
 async def test_login_redirect_refreshes(tmp_path, monkeypatch):
-    monkeypatch.setenv("BRIGHTSPACE_MCP_HOME", str(tmp_path))
+    monkeypatch.setenv("SCHOOL_MCP_HOME", str(tmp_path))
     calls = []
 
     async def refresher(headless):

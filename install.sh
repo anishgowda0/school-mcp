@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# School MCP installer (Brightspace + Gradescope) for macOS and Linux.
+# School MCP installer for macOS and Linux: Brightspace, Gradescope, myPurdue and BoilerClasses.
 #
 #   curl -fsSL https://raw.githubusercontent.com/anishgowda0/school-mcp/main/install.sh | bash
 #
@@ -9,6 +9,7 @@
 #   SCHOOL_MCP_DIR     install folder (default ~/.local/share/school-mcp)
 #   SCHOOL_MCP_SOURCE  local folder to install from instead of downloading (for testing)
 #   SCHOOL_MCP_ARGS    extra arguments for `school-mcp setup`, e.g. "--yes --no-login"
+#                      (not at Purdue? "--host https://yourschool.brightspace.com")
 set -euo pipefail
 
 REPO="anishgowda0/school-mcp"
@@ -18,7 +19,7 @@ DIR="${SCHOOL_MCP_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/school-mcp}"
 step() { printf '\033[36m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31mError: %s\033[0m\n' "$*" >&2; exit 1; }
 
-printf '\033[32mSchool MCP installer (Brightspace + Gradescope)\033[0m\n'
+printf '\033[32mSchool MCP installer (Brightspace, Gradescope, myPurdue, BoilerClasses)\033[0m\n'
 
 # 1. Python 3.10+
 step "Looking for Python 3.10+"
@@ -99,4 +100,4 @@ fi
 
 echo
 printf '\033[32mInstalled in %s\033[0m\n' "$DIR"
-echo "Log in again any time with:  \"$VENV/bin/school-mcp\" login   /   \"$VENV/bin/school-mcp\" login gradescope"
+echo "Log in again any time with:  \"$VENV/bin/school-mcp\" login   /   \"$VENV/bin/school-mcp\" login gradescope   /   \"$VENV/bin/school-mcp\" login mypurdue"

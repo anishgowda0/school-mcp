@@ -1,4 +1,6 @@
-"""MCP server exposing Brightspace, Gradescope and (at Purdue) myPurdue to Claude."""
+"""MCP server exposing Brightspace, Gradescope, myPurdue and BoilerClasses to Claude.
+
+The last two are Purdue-only and stay off at other schools."""
 from __future__ import annotations
 
 import asyncio
@@ -20,7 +22,7 @@ from .gradescope import Gradescope, GradescopeError
 mcp = MCPServer(
     "school",
     instructions=(
-        "Purdue coursework on Brightspace and Gradescope. Brightspace tools are unprefixed "
+        "Coursework on Brightspace and Gradescope. Brightspace tools are unprefixed "
         "(list_courses, list_assignments, grades, ...); Gradescope tools start with "
         "gradescope_. due_soon covers both. Submissions always preview first; only submit "
         "after the user approves that exact preview."

@@ -5,7 +5,8 @@ __pycache__/
 build/
 dist/
 .env
-# login state lives in ~/.brightspace-mcp, but never commit one if it ends up here
+# login state lives in ~/.school-mcp, but never commit one if it ends up here
+.brightspace-mcp/
 session.json
 profile/
-.brightspace-mcp/
+.school-mcp/
