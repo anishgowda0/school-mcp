@@ -1,6 +1,6 @@
 import json
 
-from brightspace_mcp import auth, setup_cmd as s
+from school_mcp import auth, setup_cmd as s
 
 
 def test_normalize_host():
@@ -10,7 +10,7 @@ def test_normalize_host():
 
 
 def test_host_from_saved_config(tmp_path, monkeypatch):
-    monkeypatch.setenv("BRIGHTSPACE_MCP_HOME", str(tmp_path))
+    monkeypatch.setenv("SCHOOL_MCP_HOME", str(tmp_path))
     monkeypatch.delenv("BRIGHTSPACE_HOST", raising=False)
     assert auth.host() == auth.DEFAULT_HOST
     (tmp_path / "config.json").write_text(json.dumps({"brightspace_host": "https://u.brightspace.com/"}))
@@ -66,7 +66,7 @@ def test_skill_texts():
 
 
 def test_install_skills(tmp_path, monkeypatch):
-    monkeypatch.setenv("BRIGHTSPACE_MCP_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("SCHOOL_MCP_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(s.shutil, "which", lambda name: None)
     (tmp_path / ".claude/skills/brightspace").mkdir(parents=True)
     (tmp_path / ".claude/skills/brightspace/SKILL.md").write_text("through the brightspace MCP server")
@@ -81,7 +81,7 @@ def test_install_skills(tmp_path, monkeypatch):
 
 
 def test_setup_without_register_or_login(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("BRIGHTSPACE_MCP_HOME", str(tmp_path))
+    monkeypatch.setenv("SCHOOL_MCP_HOME", str(tmp_path))
     assert s.main(["--host", "my.brightspace.com/d2l/home", "--yes", "--no-login", "--no-register"]) == 0
     assert json.loads((tmp_path / "config.json").read_text()) == {"brightspace_host": "https://my.brightspace.com"}
 
@@ -91,3 +91,29 @@ def test_skill_text_for_purdue():
         assert "check_degree_plan" in t and "login mypurdue" in t
         assert "degree audit" in t.split("---")[1]  # the description, so Claude knows when to use it
     assert "check_degree_plan" not in s.skill_text()
+
+
+def test_old_login_folder_is_moved(tmp_path, monkeypatch):
+    monkeypatch.delenv("SCHOOL_MCP_HOME", raising=False)
+    monkeypatch.delenv("BRIGHTSPACE_MCP_HOME", raising=False)
+    monkeypatch.setattr(auth.Path, "home", lambda: tmp_path)
+    (tmp_path / ".brightspace-mcp").mkdir()
+    (tmp_path / ".brightspace-mcp/session.json").write_text('{"cookies": {"a": "b"}}')
+    assert auth.state_dir() == tmp_path / ".school-mcp"
+    assert auth.Session.load().cookies == {"a": "b"}
+    assert not (tmp_path / ".brightspace-mcp").exists()
+    # A leftover old folder never replaces the current one.
+    (tmp_path / ".brightspace-mcp").mkdir()
+    assert auth.Session.load().cookies == {"a": "b"}
+
+
+def test_old_login_folder_in_use(tmp_path, monkeypatch):
+    monkeypatch.delenv("SCHOOL_MCP_HOME", raising=False)
+    monkeypatch.delenv("BRIGHTSPACE_MCP_HOME", raising=False)
+    monkeypatch.setattr(auth.Path, "home", lambda: tmp_path)
+    (tmp_path / ".brightspace-mcp").mkdir()
+
+    def locked(self, target):
+        raise PermissionError("in use")
+    monkeypatch.setattr(auth.Path, "rename", locked)
+    assert auth.state_dir() == tmp_path / ".brightspace-mcp"

@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from brightspace_mcp import boilerclasses as b
+from school_mcp import boilerclasses as b
 
 A_ONLY = [50, 30, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 3.8]  # 5% F, 5% withdrew
 MIXED = [0, 20, 10, 10, 20, 10, 10, 10, 0, 0, 0, 0, 10, 2.8]

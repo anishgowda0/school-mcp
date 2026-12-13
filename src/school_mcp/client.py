@@ -120,7 +120,7 @@ class Brightspace:
                 s.save()
                 return
         raise NotLoggedIn(
-            "Not logged in to Brightspace. Run `brightspace-mcp login` and finish the "
+            "Not logged in to Brightspace. Run `school-mcp login` and finish the "
             "school sign-in in the window that opens."
         )
 

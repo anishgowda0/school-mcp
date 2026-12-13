@@ -1,4 +1,4 @@
-# School MCP installer (Brightspace + Gradescope) for Windows.
+# School MCP installer for Windows: Brightspace, Gradescope, myPurdue and BoilerClasses.
 #
 #   irm https://raw.githubusercontent.com/anishgowda0/school-mcp/main/install.ps1 | iex
 #
@@ -8,6 +8,7 @@
 #   SCHOOL_MCP_DIR     install folder (default %LOCALAPPDATA%\school-mcp)
 #   SCHOOL_MCP_SOURCE  local folder to install from instead of downloading (for testing)
 #   SCHOOL_MCP_ARGS    extra arguments for `school-mcp setup`, e.g. "--yes --no-login"
+#                      (not at Purdue? "--host https://yourschool.brightspace.com")
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # makes Invoke-WebRequest much faster on PS 5.1
@@ -42,7 +43,7 @@ function Find-Python {
     return $null
 }
 
-Write-Host "School MCP installer (Brightspace + Gradescope)" -ForegroundColor Green
+Write-Host "School MCP installer (Brightspace, Gradescope, myPurdue, BoilerClasses)" -ForegroundColor Green
 
 # 1. Python
 Write-Step "Looking for Python 3.10+"
@@ -115,4 +116,4 @@ if ($LASTEXITCODE -ne 0) { throw "Setup failed (see above)." }
 
 Write-Host ""
 Write-Host "Installed in $Dir" -ForegroundColor Green
-Write-Host "Log in again any time with:  & '$exe' login   /   & '$exe' login gradescope"
+Write-Host "Log in again any time with:  & '$exe' login   /   & '$exe' login gradescope   /   & '$exe' login mypurdue"

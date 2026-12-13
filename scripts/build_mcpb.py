@@ -23,7 +23,7 @@ OUT = ROOT / "dist" / "school-mcp.mcpb"
 
 def tool_list() -> list[dict]:
     sys.path.insert(0, str(ROOT / "src"))
-    from brightspace_mcp.server import mcp  # noqa: E402
+    from school_mcp.server import mcp  # noqa: E402
 
     tools = asyncio.run(mcp.list_tools())
     return [{"name": t.name, "description": (t.description or "").strip().split("\n")[0]} for t in tools]
@@ -34,7 +34,7 @@ def main() -> None:
     if STAGE.exists():
         shutil.rmtree(STAGE)
     (STAGE / "src").mkdir(parents=True)
-    shutil.copytree(ROOT / "src" / "brightspace_mcp", STAGE / "src" / "brightspace_mcp",
+    shutil.copytree(ROOT / "src" / "school_mcp", STAGE / "src" / "school_mcp",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     for name in ("pyproject.toml", "README.md", "LICENSE"):
         shutil.copy2(ROOT / name, STAGE / name)
@@ -45,21 +45,22 @@ def main() -> None:
     manifest = {
         "manifest_version": "0.4",
         "name": "school-mcp",
-        "display_name": "School (Brightspace + Gradescope)",
+        "display_name": "School (Purdue)",
         "version": project["version"],
-        "description": "What's due (and whether you submitted it), grades, course files and "
-                       "submitting work on Brightspace and Gradescope. At Purdue, also degree audit, "
-                       "planning, transcript and class search. Logs in with your own browser.",
-        "long_description": "Ask Claude \"what's due this week?\" or \"what's my grade in 339?\". "
-                            "Uses your own school login in a browser window (SSO + Duo), no API keys. "
-                            "Submissions always show a preview you approve first.",
+        "description": "Purdue in one chat: Brightspace, Gradescope, myPurdue, myPurduePlan and BoilerClasses. "
+                       "Logs in with your own browser.",
+        "long_description": "Ask Claude \"what's due this week?\", \"what do I still need to graduate?\", \"plan my "
+                            "last three semesters\" or \"who should I take STAT 301 with?\". Uses your own Purdue "
+                            "login in a browser window (with Duo), no API keys. Submissions always show a preview "
+                            "you approve first, and nothing can register you or change your record. A student "
+                            "project, not affiliated with Purdue.",
         "author": {"name": "Anish Gowda", "url": "https://github.com/anishgowda0"},
         "repository": {"type": "git", "url": "https://github.com/anishgowda0/school-mcp"},
         "homepage": "https://github.com/anishgowda0/school-mcp",
         "support": "https://github.com/anishgowda0/school-mcp/issues",
         "server": {
             "type": "uv",
-            "entry_point": "src/brightspace_mcp/server.py",
+            "entry_point": "src/school_mcp/server.py",
             "mcp_config": {
                 "command": "uv",
                 "args": ["run", "--directory", "${__dirname}", "school-mcp"],
@@ -70,14 +71,16 @@ def main() -> None:
             "brightspace_host": {
                 "type": "string",
                 "title": "Brightspace address",
-                "description": "Your school's Brightspace URL, e.g. https://purdue.brightspace.com",
+                "description": "Leave this as is at Purdue. Other schools: your Brightspace URL "
+                               "(the myPurdue and BoilerClasses tools turn off).",
                 "default": "https://purdue.brightspace.com",
                 "required": True,
             }
         },
         "tools": tool_list(),
         "compatibility": {"platforms": ["darwin", "win32", "linux"], "runtimes": {"python": ">=3.10"}},
-        "keywords": ["brightspace", "d2l", "gradescope", "students", "school", "lms", "grades"],
+        "keywords": ["purdue", "mypurdue", "mypurdueplan", "boilerclasses", "brightspace", "gradescope", "students",
+                     "degree audit", "grades"],
         "license": "MIT",
     }
     if icon.exists():

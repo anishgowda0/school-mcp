@@ -4,7 +4,7 @@ No API keys: the user logs in through a real browser (school SSO + Duo) and we
 reuse that session's cookies (plus Brightspace's CSRF token). Passwords never
 pass through this code. One browser profile is shared, so a Purdue SSO login
 made for one site usually lets the others log in silently. Everything is kept
-under ~/.brightspace-mcp, outside the repository.
+under ~/.school-mcp, outside the repository.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _lock() -> asyncio.Lock:
 
 
 def config() -> dict:
-    """Settings saved by `school-mcp setup` (~/.brightspace-mcp/config.json)."""
+    """Settings saved by `school-mcp setup` (~/.school-mcp/config.json)."""
     try:
         return json.loads((state_dir() / "config.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -44,7 +44,16 @@ def host() -> str:
 
 
 def state_dir() -> Path:
-    d = Path(os.environ.get("BRIGHTSPACE_MCP_HOME", Path.home() / ".brightspace-mcp"))
+    """Where logins and settings live: ~/.school-mcp, or $SCHOOL_MCP_HOME."""
+    custom = os.environ.get("SCHOOL_MCP_HOME") or os.environ.get("BRIGHTSPACE_MCP_HOME")
+    d = Path(custom) if custom else Path.home() / ".school-mcp"
+    if not custom and not d.exists():
+        old = Path.home() / ".brightspace-mcp"  # its name before 0.3; keep those logins
+        if old.is_dir():
+            try:
+                old.rename(d)
+            except OSError:  # an older copy of the server is using it; try again next time
+                return old
     d.mkdir(parents=True, exist_ok=True)
     return d
 
