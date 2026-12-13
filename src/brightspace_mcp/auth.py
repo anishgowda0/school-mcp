@@ -1,9 +1,9 @@
-"""Session handling for Brightspace and Gradescope.
+"""Session handling for Brightspace, Gradescope and Purdue's myPurdue apps.
 
 No API keys: the user logs in through a real browser (school SSO + Duo) and we
 reuse that session's cookies (plus Brightspace's CSRF token). Passwords never
 pass through this code. One browser profile is shared, so a Purdue SSO login
-made for one site usually lets the other log in silently. Everything is kept
+made for one site usually lets the others log in silently. Everything is kept
 under ~/.brightspace-mcp, outside the repository.
 """
 from __future__ import annotations
@@ -119,7 +119,26 @@ async def _open_profile(p, headless: bool):
     return await p.chromium.launch_persistent_context(str(profile_dir()), headless=headless)
 
 
-async def _login(start: str, cookie_base: str, ok, headless: bool, csrf_js: str | None, site: str):
+async def _wait_silent_sso(page, ok, timeout_ms: int) -> bool:
+    """Let SSO's automatic redirects finish. False as soon as a sign-in form wants typing."""
+    form = page.locator("input[type=password]:visible, input[name=loginfmt]:visible, "
+                        "input[name=j_username]:visible")
+    asked = 0
+    for _ in range(timeout_ms // 500):
+        if ok(page.url):
+            return True
+        try:
+            asked = asked + 1 if await form.count() else 0
+        except Exception:  # noqa: BLE001 - the page navigated while we looked
+            asked = 0
+        if asked >= 4:
+            return False
+        await page.wait_for_timeout(500)
+    return ok(page.url)
+
+
+async def _login(start: str, cookie_base: str, ok, headless: bool, csrf_js: str | None, site: str,
+                 silent_ms: int = 0):
     from playwright.async_api import async_playwright
 
     async with _lock(), async_playwright() as p:
@@ -129,8 +148,10 @@ async def _login(start: str, cookie_base: str, ok, headless: bool, csrf_js: str 
             await page.goto(start, wait_until="domcontentloaded")
             if not ok(page.url):
                 if headless:
-                    return None
-                await page.wait_for_url(ok, timeout=LOGIN_TIMEOUT_MS)
+                    if not silent_ms or not await _wait_silent_sso(page, ok, silent_ms):
+                        return None
+                else:
+                    await page.wait_for_url(ok, timeout=LOGIN_TIMEOUT_MS)
             await page.wait_for_load_state("domcontentloaded")
             csrf = await page.evaluate(csrf_js) if csrf_js else None
             cookies = {c["name"]: c["value"] for c in await ctx.cookies(cookie_base)}
@@ -157,3 +178,34 @@ async def gradescope_login(headless: bool) -> Session | None:
     return await _login(
         f"{GRADESCOPE}/account", GRADESCOPE, _gs_logged_in, headless, None, "gradescope"
     )
+
+
+# ------------------------------------------------------------------ myPurdue
+_APPS = "https://apps.mypurdue.purdue.edu"
+_SSWIS = "https://sswis.mypurdue.purdue.edu"
+# Each myPurdue app keeps its own session, but they all sit behind the same Purdue SSO.
+# name -> (base address, page that triggers the sign-in)
+MYPURDUE_APPS: dict[str, tuple[str, str]] = {
+    "plan": ("https://mypurdueplan.purdue.edu", "/worksheets/WEB31"),        # Degree Works
+    "student": (f"{_APPS}/StudentSelfService", "/ssb/studentProfile"),       # Banner
+    "registration": (f"{_APPS}/StudentRegistrationSsb",
+                     "/ssb/prepareRegistration/prepareRegistration"),        # Banner
+    "textbooks": (f"{_SSWIS}/Textbooks", "/myTextbooks"),
+    "transfer": (f"{_SSWIS}/PurdueStudentSS", "/transferCreditCourseGuide/"),
+    "timetable": ("https://timetable.mypurdue.purdue.edu/Timetabling", "/selectPrimaryRole.do"),
+}
+
+
+def is_purdue() -> bool:
+    return host() == DEFAULT_HOST
+
+
+async def mypurdue_login(app: str, headless: bool) -> Session | None:
+    """Session for one myPurdue app from the saved browser profile (see browser_login)."""
+    base, page = MYPURDUE_APPS[app]
+
+    def ok(url: str) -> bool:
+        return url.startswith(base) and "/login" not in url and "/saml" not in url
+
+    return await _login(base + page, base + "/", ok, headless, None, f"mypurdue_{app}",
+                        silent_ms=30_000)

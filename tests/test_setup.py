@@ -84,3 +84,10 @@ def test_setup_without_register_or_login(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("BRIGHTSPACE_MCP_HOME", str(tmp_path))
     assert s.main(["--host", "my.brightspace.com/d2l/home", "--yes", "--no-login", "--no-register"]) == 0
     assert json.loads((tmp_path / "config.json").read_text()) == {"brightspace_host": "https://my.brightspace.com"}
+
+
+def test_skill_text_for_purdue():
+    for t in (s.skill_text(purdue=True), s.chat_skill_text(purdue=True)):
+        assert "check_degree_plan" in t and "login mypurdue" in t
+        assert "degree audit" in t.split("---")[1]  # the description, so Claude knows when to use it
+    assert "check_degree_plan" not in s.skill_text()

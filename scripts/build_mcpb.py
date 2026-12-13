@@ -48,7 +48,8 @@ def main() -> None:
         "display_name": "School (Brightspace + Gradescope)",
         "version": project["version"],
         "description": "What's due (and whether you submitted it), grades, course files and "
-                       "submitting work on Brightspace and Gradescope. Logs in with your own browser.",
+                       "submitting work on Brightspace and Gradescope. At Purdue, also degree audit, "
+                       "planning, transcript and class search. Logs in with your own browser.",
         "long_description": "Ask Claude \"what's due this week?\" or \"what's my grade in 339?\". "
                             "Uses your own school login in a browser window (SSO + Duo), no API keys. "
                             "Submissions always show a preview you approve first.",
