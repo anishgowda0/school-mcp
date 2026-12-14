@@ -575,6 +575,9 @@ def main() -> None:
         from .mypurdue import login_all
         print("Logged in to myPurdue: " + ", ".join(asyncio.run(login_all())) + ".")
         return
+    if args and args[0] in ("send-login", "import-login"):
+        from . import transfer
+        sys.exit(transfer.send_main(args[1:]) if args[0] == "send-login" else transfer.import_main())
     if args and args[0] == "login":
         s = asyncio.run(auth.browser_login(headless=False))
         if not s or not s.cookies:

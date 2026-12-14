@@ -17,6 +17,8 @@ from pathlib import Path
 
 DEFAULT_HOST = "https://purdue.brightspace.com"
 GRADESCOPE = "https://www.gradescope.com"
+PURDUE_SSO = ("/d2l/lp/auth/saml/initiate-login?entityId=https://idp.purdue.edu/idp/shibboleth"
+              "&target=%2fd2l%2fhome")
 LOGIN_TIMEOUT_MS = 5 * 60 * 1000
 
 # Only one browser may hold the profile at a time.
@@ -111,7 +113,7 @@ class Session:
 
 
 def _bs_logged_in(url: str) -> bool:
-    return url.startswith(host()) and "/d2l/" in url and "/d2l/login" not in url
+    return url.startswith(host() + "/d2l/") and not url.startswith((host() + "/d2l/login", host() + "/d2l/lp/auth/"))
 
 
 def _gs_logged_in(url: str) -> bool:
@@ -148,6 +150,20 @@ async def _open_profile(p, headless: bool):
     subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return await p.chromium.launch_persistent_context(str(profile_dir()), headless=headless)
+
+
+async def profile_cookies(add: list[dict] | None = None) -> list[dict]:
+    """The browser profile's cookies, after adding some (to move a login to another computer)."""
+    from playwright.async_api import async_playwright
+
+    async with _lock(), async_playwright() as p:
+        ctx = await _open_profile(p, headless=True)
+        try:
+            if add:
+                await ctx.add_cookies(add)
+            return await ctx.cookies()
+        finally:
+            await ctx.close()
 
 
 async def _wait_silent_sso(page, ok, timeout_ms: int) -> bool:
@@ -199,11 +215,12 @@ async def browser_login(headless: bool) -> Session | None:
     headless=True only succeeds when the profile's SSO login is still valid.
     headless=False shows a window and waits for the user to finish logging in.
     """
-    return await _login(
-        f"{host()}/d2l/home", host(), _bs_logged_in, headless,
-        "() => { try { return localStorage.getItem('XSRF.Token'); } catch (e) { return null; } }",
-        "brightspace",
-    )
+    csrf = "() => { try { return localStorage.getItem('XSRF.Token'); } catch (e) { return null; } }"
+    s = await _login(f"{host()}/d2l/home", host(), _bs_logged_in, headless, csrf, "brightspace")
+    if not s and headless and is_purdue():
+        # Purdue's login page only offers a choice of campus; go past it to the campus's sign-in.
+        s = await _login(host() + PURDUE_SSO, host(), _bs_logged_in, True, csrf, "brightspace", silent_ms=30_000)
+    return s
 
 
 async def gradescope_login(headless: bool) -> Session | None:

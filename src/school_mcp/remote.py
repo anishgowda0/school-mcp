@@ -146,25 +146,8 @@ async def check() -> dict[str, bool]:
 async def _login_all() -> None:
     global _login_result
     auth.may_open_window.set(True)  # this task only
-    from .mypurdue import login_all
-    done, missed = [], []
-    sites = [("Brightspace", auth.browser_login), ("Gradescope", auth.gradescope_login)]
-    for name, login in sites:
-        try:
-            s = await login(headless=True) or await login(headless=False)
-        except Exception as e:  # noqa: BLE001 - closed window, timeout, site down
-            log.info("%s login: %s", name, type(e).__name__)
-            s = None
-        if s and s.cookies:
-            s.save()
-        (done if s and s.cookies else missed).append(name)
-    if auth.is_purdue():
-        try:
-            apps = await login_all()
-        except Exception as e:  # noqa: BLE001
-            log.info("myPurdue login: %s", type(e).__name__)
-            apps = []
-        (done if len(apps) == len(auth.MYPURDUE_APPS) else missed).append("myPurdue")
+    from .transfer import sign_in
+    done, missed = await sign_in()
     _login_result = (f"Signed in to {', '.join(done)}. " if done else "") + \
                     (f"Not finished: {', '.join(missed)}." if missed else "")
 

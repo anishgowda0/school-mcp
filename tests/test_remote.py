@@ -91,6 +91,6 @@ async def test_login_page_may_open_windows_but_tools_still_may_not(remote_mode, 
         r = await c.post("/admin/login")
         assert r.status_code == 303 and r.headers["location"] == "login"
         await remote._login_task
-        assert "Signed in to Brightspace, Gradescope, myPurdue" in (await c.get("/admin/login")).text
+        assert "Signed in to myPurdue, Brightspace, Gradescope" in (await c.get("/admin/login")).text
     assert len(allowed) == 2 + len(auth.MYPURDUE_APPS) and all(allowed)
     assert not auth.may_open_window.get()

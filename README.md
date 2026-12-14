@@ -190,7 +190,14 @@ with `pip install ".[remote]"`.
 in front of it, and never expose the port directly: whoever reaches it can act as you at Purdue.
 
 In this mode, files are read, downloaded and submitted only from one folder, and a tool call never
-opens a login window. You sign in from `/admin/login` instead. The settings are environment
+opens a login window. The easiest way to sign in is from your own computer: this opens the login
+windows there, then sends the logins to the server (as the user that runs it, with the same settings):
+
+```bash
+school-mcp send-login ssh you@server school-mcp import-login
+```
+
+You can also sign in on the server's own screen, from `/admin/login`. The settings are environment
 variables: `SCHOOL_MCP_FILES` (the folder), `SCHOOL_MCP_FILES_URL`, `SCHOOL_MCP_LOGIN_URL` and
 `SCHOOL_MCP_SCREEN_URL` (links shown to you), and `SCHOOL_MCP_BROWSER` (a browser to use).
 
