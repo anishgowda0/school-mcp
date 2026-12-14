@@ -9,6 +9,7 @@ under ~/.school-mcp, outside the repository.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import os
 from dataclasses import dataclass, field
@@ -54,6 +55,23 @@ def state_dir() -> Path:
                 old.rename(d)
             except OSError:  # an older copy of the server is using it; try again next time
                 return old
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+# ------------------------------------------------------------------ remote mode
+# `school-mcp serve` runs where nobody is sitting (a home server), so a tool call must not open
+# a login window. Only the owner's login page (remote.py) may, on a screen they can see.
+may_open_window: contextvars.ContextVar[bool] = contextvars.ContextVar("may_open_window", default=False)
+
+
+def remote() -> bool:
+    return os.environ.get("SCHOOL_MCP_REMOTE") == "1"
+
+
+def files_dir() -> Path:
+    """Where remote mode keeps files to submit and downloads: $SCHOOL_MCP_FILES."""
+    d = Path(os.environ.get("SCHOOL_MCP_FILES") or state_dir() / "files")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -110,6 +128,10 @@ async def _open_profile(p, headless: bool):
     """Launch the login browser: Playwright's Chromium if installed, else the user's own
     Chrome or Edge, else download Chromium once (e.g. when installed as a Claude Desktop
     extension, which installs the Python packages but not the browser)."""
+    own = os.environ.get("SCHOOL_MCP_BROWSER")  # e.g. /usr/bin/chromium on a Raspberry Pi
+    if own:
+        return await p.chromium.launch_persistent_context(
+            str(profile_dir()), headless=headless, executable_path=own)
     try:
         return await p.chromium.launch_persistent_context(str(profile_dir()), headless=headless)
     except Exception as e:  # noqa: BLE001 - Playwright raises a generic Error
@@ -148,6 +170,8 @@ async def _wait_silent_sso(page, ok, timeout_ms: int) -> bool:
 
 async def _login(start: str, cookie_base: str, ok, headless: bool, csrf_js: str | None, site: str,
                  silent_ms: int = 0):
+    if not headless and remote() and not may_open_window.get():
+        return None
     from playwright.async_api import async_playwright
 
     async with _lock(), async_playwright() as p:

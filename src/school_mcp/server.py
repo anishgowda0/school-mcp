@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import html
 import logging
+import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
@@ -15,7 +16,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from . import auth
+from . import auth, remote
 from .client import Brightspace, BrightspaceError, NotLoggedIn
 from .gradescope import Gradescope, GradescopeError
 
@@ -268,6 +269,8 @@ async def upcoming(days: int = 14) -> Any:
 
 
 def _downloads() -> Path:
+    if auth.remote():
+        return auth.files_dir()
     d = Path.home() / "Downloads" / "brightspace"
     d.mkdir(parents=True, exist_ok=True)
     return d
@@ -298,12 +301,30 @@ async def download_file(
         else:
             return {"error": "Give topic_id, or folder_id and file_id."}
         path = _downloads() / _safe_name(name)
+        path.unlink(missing_ok=True)
         path.write_bytes(data)
+        if auth.remote():
+            return {"name": path.name, "bytes": len(data),
+                    "note": "Saved on the server. Use read_file to read it.",
+                    "user_can_download_at": os.environ.get("SCHOOL_MCP_FILES_URL")}
         return {"path": str(path), "bytes": len(data)}
     return await _run(go())
 
 
 # ---------------------------------------------------------------- submit
+def _find_files(file_paths: list[str]) -> tuple[list[Path], dict | None]:
+    """The files to turn in, or an error. In remote mode, only from the server's files folder."""
+    if not file_paths:
+        return [], {"error": "No files given."}
+    if auth.remote():
+        found = [(p, remote.resolve(p)) for p in file_paths]
+        missing = [name for name, p in found if p is None]
+        return [p for _, p in found if p], remote.not_found(missing) if missing else None
+    paths = [Path(p).expanduser() for p in file_paths]
+    missing = [str(p) for p in paths if not p.is_file()]
+    return paths, {"error": f"Files not found: {missing}"} if missing else None
+
+
 def _confirm_token(org_unit_id: int, folder_id: int, comment: str, paths: list[Path]) -> str:
     h = hashlib.sha256(f"{org_unit_id}|{folder_id}|{comment}".encode())
     for p in paths:
@@ -327,12 +348,9 @@ async def submit_assignment(
     2. Only after the user explicitly says to submit, call again with the same arguments
        and that confirm_token. Changing any file or argument invalidates the token.
     """
-    paths = [Path(p).expanduser() for p in file_paths]
-    missing = [str(p) for p in paths if not p.is_file()]
-    if missing:
-        return {"error": f"Files not found: {missing}"}
-    if not paths:
-        return {"error": "No files given."}
+    paths, problem = _find_files(file_paths)
+    if problem:
+        return problem
 
     async def go():
         folder = await bs().dropbox_folder(org_unit_id, folder_id)
@@ -422,12 +440,9 @@ async def gradescope_submit(
     A single PDF is uploaded as a PDF submission (you may still need to match pages to
     questions on the Gradescope site); anything else is uploaded as files (code assignments).
     """
-    paths = [Path(p).expanduser() for p in file_paths]
-    missing = [str(p) for p in paths if not p.is_file()]
-    if missing:
-        return {"error": f"Files not found: {missing}"}
-    if not paths:
-        return {"error": "No files given."}
+    paths, problem = _find_files(file_paths)
+    if problem:
+        return problem
 
     async def go():
         assignments = await gs().assignments(course_id)
@@ -567,6 +582,11 @@ def main() -> None:
         s.save()
         who = asyncio.run(Brightspace(session=s).whoami())
         print(f"Logged in to {auth.host()} as {who.get('FirstName')} {who.get('LastName')}.")
+        return
+    if args and args[0] == "serve":
+        os.environ["SCHOOL_MCP_REMOTE"] = "1"
+        remote.register(mcp)
+        remote.serve(mcp, int(args[1]) if len(args) > 1 else 8102)
         return
     if args and args[0] == "whoami":
         print(asyncio.run(Brightspace().whoami()))

@@ -181,6 +181,19 @@ CLI) can, and the installers set it up.
    - `~/.school-mcp` (`~/.brightspace-mcp` before version 0.3)
    - `~/.claude/skills/school`, and `~/.codex/prompts/school.md`
 
+## Running it on a server
+
+`school-mcp serve 8102` serves the same tools over HTTP, for a computer that's always on. Install it
+with `pip install ".[remote]"`.
+
+**It has no login of its own** and only listens on localhost. Put something that checks who's asking
+in front of it, and never expose the port directly: whoever reaches it can act as you at Purdue.
+
+In this mode, files are read, downloaded and submitted only from one folder, and a tool call never
+opens a login window. You sign in from `/admin/login` instead. The settings are environment
+variables: `SCHOOL_MCP_FILES` (the folder), `SCHOOL_MCP_FILES_URL`, `SCHOOL_MCP_LOGIN_URL` and
+`SCHOOL_MCP_SCREEN_URL` (links shown to you), and `SCHOOL_MCP_BROWSER` (a browser to use).
+
 ## Development
 
 ```bash

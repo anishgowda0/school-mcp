@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import mimetypes
 import uuid
 from pathlib import Path
@@ -18,7 +19,12 @@ FALLBACK_VERSIONS = {"lp": "1.43", "le": "1.74"}
 
 
 class NotLoggedIn(Exception):
-    pass
+    def __str__(self) -> str:
+        if auth.remote():  # nobody can run a command or see a window there
+            url = os.environ.get("SCHOOL_MCP_LOGIN_URL")
+            return "The Purdue sign-in on the server has expired. The user needs to sign in again" + \
+                (f" at {url}." if url else " on the server.")
+        return super().__str__()
 
 
 class BrightspaceError(Exception):
