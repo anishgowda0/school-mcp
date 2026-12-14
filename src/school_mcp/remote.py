@@ -210,4 +210,6 @@ def register(mcp) -> None:
 
 
 def serve(mcp, port: int) -> None:
+    # Request lines would put file names in the log. uvicorn keeps filters when it sets up its logger.
+    logging.getLogger("uvicorn.access").addFilter(lambda _: False)
     mcp.run("streamable-http", host="127.0.0.1", port=port, stateless_http=True, json_response=True)
