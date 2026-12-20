@@ -109,6 +109,19 @@ async def _type_and_submit(page, field, text: str) -> None:
     await page.wait_for_timeout(1500)  # let the page move on before we look for an error again
 
 
+async def _progress(page, step: str) -> None:
+    """Log each new step and keep the latest screenshot, so a stuck sign-in can be looked at."""
+    try:
+        from urllib.parse import urlsplit
+        u = urlsplit(page.url)
+        log.warning("auto sign-in: %s at %s%s", step, u.netloc, u.path)
+        shot = _file().with_name("signin-progress.png")
+        await page.screenshot(path=str(shot))
+        os.chmod(shot, 0o600)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 async def _fail(page, reason: str) -> bool:
     """Say where the sign-in got stuck (address without its query, no typed text) and keep a
     screenshot in the state folder, so a page we don't know can be fixed."""
@@ -135,10 +148,15 @@ async def auto_signin(page, creds: tuple[str, str], ok, ui, timeout_ms: int = AP
     pass_f = "input[name=passwd]:visible, input[type=password]:visible"
     otp_f = "#idTxtBx_SAOTCC_OTC:visible, input[name=otc]:visible"
     idle = 0
+    last = None
     for _ in range(timeout_ms // 500):
         if ok(page.url):
             return True
         try:
+            where = (page.url.split("?")[0], typed_user, typed_pw, other, kmsi)
+            if where != last:
+                last = where
+                await _progress(page, f"user={typed_user} pass={typed_pw} other={other} kmsi={kmsi}")
             sign = page.locator("#idRichContext_DisplaySign:visible")
             if await page.locator("#usernameError:visible, #passwordError:visible").count():
                 if typed_user and not typed_pw and not retried:
@@ -248,7 +266,10 @@ async def run(site: str, start):
     if task is None:
         seen = _seen[site] = asyncio.Event()
         _numbers.pop(site, None)
-        task = _pending[site] = asyncio.ensure_future(start(_ServerUI(site, seen)))
+        log.warning("sign-in started for %s", site)
+        # Never let a stuck browser hold the sign-in (and the browser lock) forever.
+        task = _pending[site] = asyncio.ensure_future(
+            asyncio.wait_for(start(_ServerUI(site, seen)), APPROVAL_WAIT_S + 120))
     if not task.done() and _numbers.get(site) == "code":
         raise _prompt_error()  # already waiting on the user
     waiter = asyncio.ensure_future(_seen[site].wait())
