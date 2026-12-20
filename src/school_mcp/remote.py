@@ -20,7 +20,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from . import auth
+from . import auth, signin
 
 log = logging.getLogger(__name__)
 MAX_TEXT = 60_000
@@ -165,7 +165,7 @@ def register(mcp) -> None:
     from starlette.requests import Request
     from starlette.responses import JSONResponse, RedirectResponse
 
-    for fn in (list_files, read_file, save_text_file):
+    for fn in (list_files, read_file, save_text_file, signin.enter_code):
         mcp.tool()(fn)
 
     @mcp.custom_route("/admin/login", methods=["GET", "POST"])

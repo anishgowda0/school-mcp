@@ -201,6 +201,12 @@ You can also sign in on the server's own screen, from `/admin/login`. The settin
 variables: `SCHOOL_MCP_FILES` (the folder), `SCHOOL_MCP_FILES_URL`, `SCHOOL_MCP_LOGIN_URL` and
 `SCHOOL_MCP_SCREEN_URL` (links shown to you), and `SCHOOL_MCP_BROWSER` (a browser to use).
 
+**Signing in from a phone (optional).** Run `school-mcp credentials` on the server, as the user that
+runs it, to save your school username and password in a file only that user can read. When a session
+expires, a request then signs in by itself and Claude asks you for the 6-digit code in your
+Microsoft Authenticator app; you send the code in the chat and Claude passes it to `enter_code`.
+Without saved credentials nothing changes. `school-mcp credentials --clear` removes them.
+
 ## Development
 
 ```bash

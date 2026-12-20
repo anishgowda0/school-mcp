@@ -185,9 +185,22 @@ async def _wait_silent_sso(page, ok, timeout_ms: int) -> bool:
 
 
 async def _login(start: str, cookie_base: str, ok, headless: bool, csrf_js: str | None, site: str,
-                 silent_ms: int = 0):
-    if not headless and remote() and not may_open_window.get():
+                 silent_ms: int = 0, auto: bool = True):
+    """`auto`: on a server with a saved school password (see signin.py), a quiet login that needs
+    typing signs in with it; the user only supplies the Authenticator code."""
+    server_call = remote() and not may_open_window.get()
+    if not headless and server_call:
         return None
+    if headless and server_call and auto:
+        from . import signin
+        if signin.get_credentials():
+            return await signin.run(site, lambda ui: _login_inner(
+                start, cookie_base, ok, True, csrf_js, site, silent_ms, ui))
+    return await _login_inner(start, cookie_base, ok, headless, csrf_js, site, silent_ms, None)
+
+
+async def _login_inner(start: str, cookie_base: str, ok, headless: bool, csrf_js: str | None, site: str,
+                       silent_ms: int, ui):
     from playwright.async_api import async_playwright
 
     async with _lock(), async_playwright() as p:
@@ -198,7 +211,10 @@ async def _login(start: str, cookie_base: str, ok, headless: bool, csrf_js: str 
             if not ok(page.url):
                 if headless:
                     if not silent_ms or not await _wait_silent_sso(page, ok, silent_ms):
-                        return None
+                        from . import signin
+                        creds = signin.get_credentials() if ui else None
+                        if not creds or not await signin.auto_signin(page, creds, ok, ui):
+                            return None
                 else:
                     await page.wait_for_url(ok, timeout=LOGIN_TIMEOUT_MS)
             await page.wait_for_load_state("domcontentloaded")
@@ -216,7 +232,8 @@ async def browser_login(headless: bool) -> Session | None:
     headless=False shows a window and waits for the user to finish logging in.
     """
     csrf = "() => { try { return localStorage.getItem('XSRF.Token'); } catch (e) { return null; } }"
-    s = await _login(f"{host()}/d2l/home", host(), _bs_logged_in, headless, csrf, "brightspace")
+    s = await _login(f"{host()}/d2l/home", host(), _bs_logged_in, headless, csrf, "brightspace",
+                     auto=not is_purdue())  # at Purdue this page is only a campus chooser
     if not s and headless and is_purdue():
         # Purdue's login page only offers a choice of campus; go past it to the campus's sign-in.
         s = await _login(host() + PURDUE_SSO, host(), _bs_logged_in, True, csrf, "brightspace", silent_ms=30_000)

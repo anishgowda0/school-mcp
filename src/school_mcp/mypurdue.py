@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 from bs4 import BeautifulSoup
 
-from . import auth
+from . import auth, signin
 from .client import NotLoggedIn
 
 RETRY_DELAY = 1.5
@@ -61,6 +61,8 @@ class App:
         for attempt in (0, 1):
             try:
                 return await self._refresher(True)
+            except signin.LoginPrompt:
+                raise  # tell the user what to approve; don't call it a page problem
             except Exception as e:  # noqa: BLE001 - Playwright raises a generic Error
                 if attempt:
                     reason = str(e).split("\n")[0][:200]
