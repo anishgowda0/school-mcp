@@ -93,6 +93,22 @@ def credentials_main(args: list[str]) -> int:
 
 
 # ------------------------------------------------------------------ the page
+async def _type_and_submit(page, field, text: str) -> None:
+    """Type like a person (Microsoft's page ignores a pasted value), then press its Next/Sign in button."""
+    await page.wait_for_load_state("domcontentloaded")
+    f = page.locator(field).first
+    await f.click()
+    await f.fill("")
+    await f.press_sequentially(text, delay=30)
+    await page.wait_for_timeout(300)
+    button = page.locator("#idSIButton9:visible")
+    if await button.count():
+        await button.first.click()
+    else:
+        await f.press("Enter")
+    await page.wait_for_timeout(1500)  # let the page move on before we look for an error again
+
+
 async def _fail(page, reason: str) -> bool:
     """Say where the sign-in got stuck (address without its query, no typed text) and keep a
     screenshot in the state folder, so a page we don't know can be fixed."""
@@ -113,7 +129,7 @@ async def auto_signin(page, creds: tuple[str, str], ok, ui, timeout_ms: int = AP
     *code* option (falling back to the approve-a-number push), accept "stay signed in", and wait
     until `ok(url)`. False if the page never shows a form we know, or rejects what we typed."""
     user, pw = creds
-    typed_user = typed_pw = kmsi = other = False
+    typed_user = typed_pw = kmsi = other = retried = False
     announced = None
     user_f = "input[name=loginfmt]:visible, input[name=j_username]:visible, input[name=username]:visible"
     pass_f = "input[name=passwd]:visible, input[type=password]:visible"
@@ -125,6 +141,10 @@ async def auto_signin(page, creds: tuple[str, str], ok, ui, timeout_ms: int = AP
         try:
             sign = page.locator("#idRichContext_DisplaySign:visible")
             if await page.locator("#usernameError:visible, #passwordError:visible").count():
+                if typed_user and not typed_pw and not retried:
+                    retried, typed_user = True, False  # the page lost the username: type it once more
+                    await page.wait_for_timeout(1000)
+                    continue
                 return await _fail(page, "username or password rejected")
             if await page.locator(otp_f).count():
                 idle = 0
@@ -152,16 +172,12 @@ async def auto_signin(page, creds: tuple[str, str], ok, ui, timeout_ms: int = AP
             elif await page.locator(pass_f).count():
                 idle = 0
                 if not typed_pw:
-                    f = page.locator(pass_f).first
-                    await f.fill(pw)
-                    await f.press("Enter")
+                    await _type_and_submit(page, pass_f, pw)
                     typed_pw = True
             elif await page.locator(user_f).count():
                 idle = 0
                 if not typed_user:
-                    f = page.locator(user_f).first
-                    await f.fill(user)
-                    await f.press("Enter")
+                    await _type_and_submit(page, user_f, user)
                     typed_user = True
             elif not kmsi and await page.locator("#KmsiCheckboxField:visible").count():
                 idle = 0
