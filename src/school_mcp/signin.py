@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import sys
 
 from mcp.server.mcpserver.exceptions import ToolError
 
 APPROVAL_WAIT_S = 150
+log = logging.getLogger(__name__)
 
 _pending: dict[str, asyncio.Task] = {}
 _numbers: dict[str, str] = {}  # site -> Authenticator number, or "code" while a code is wanted
@@ -91,6 +93,21 @@ def credentials_main(args: list[str]) -> int:
 
 
 # ------------------------------------------------------------------ the page
+async def _fail(page, reason: str) -> bool:
+    """Say where the sign-in got stuck (address without its query, no typed text) and keep a
+    screenshot in the state folder, so a page we don't know can be fixed."""
+    try:
+        from urllib.parse import urlsplit
+        u = urlsplit(page.url)
+        log.warning("auto sign-in stopped (%s) at %s%s", reason, u.netloc, u.path)
+        shot = _file().with_name("signin-failed.png")
+        await page.screenshot(path=str(shot))
+        os.chmod(shot, 0o600)
+    except Exception:  # noqa: BLE001 - diagnostics must never hide the real failure
+        pass
+    return False
+
+
 async def auto_signin(page, creds: tuple[str, str], ok, ui, timeout_ms: int = APPROVAL_WAIT_S * 1000) -> bool:
     """Type the saved username/password into Microsoft's sign-in pages, switch to the Authenticator
     *code* option (falling back to the approve-a-number push), accept "stay signed in", and wait
@@ -108,7 +125,7 @@ async def auto_signin(page, creds: tuple[str, str], ok, ui, timeout_ms: int = AP
         try:
             sign = page.locator("#idRichContext_DisplaySign:visible")
             if await page.locator("#usernameError:visible, #passwordError:visible").count():
-                return False
+                return await _fail(page, "username or password rejected")
             if await page.locator(otp_f).count():
                 idle = 0
                 code = await ui.code()
@@ -117,7 +134,7 @@ async def auto_signin(page, creds: tuple[str, str], ok, ui, timeout_ms: int = AP
                 await f.press("Enter")
                 await page.wait_for_timeout(2000)
                 if await page.locator("#idSpan_SAOTCC_Error_OTC:visible").count():
-                    return False  # wrong or expired code
+                    return await _fail(page, "code rejected")
             elif await page.locator("[data-value=PhoneAppOTP]:visible").count():
                 await page.locator("[data-value=PhoneAppOTP]").first.click()
             elif other and await page.locator("[data-value=PhoneAppNotification]:visible").count():
@@ -154,13 +171,13 @@ async def auto_signin(page, creds: tuple[str, str], ok, ui, timeout_ms: int = AP
             else:
                 idle += 1
         except asyncio.TimeoutError:
-            return False  # nobody gave a code in time
+            return await _fail(page, "no code given in time")
         except Exception:  # noqa: BLE001 - the page navigated while we looked
             idle += 1
         if idle >= 40 and not (typed_user or typed_pw):  # 20 s on a page with no form we know
-            return False
+            return await _fail(page, "no sign-in form we know")
         await page.wait_for_timeout(500)
-    return ok(page.url)
+    return ok(page.url) or await _fail(page, "timed out")
 
 
 # ------------------------------------------------------------------ talking to the user
