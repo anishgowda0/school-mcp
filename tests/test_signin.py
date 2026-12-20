@@ -74,3 +74,9 @@ async def test_not_used_without_saved_password(monkeypatch):
     monkeypatch.setattr(auth, "_login_inner", inner)
     assert await auth._login("u", "b", lambda u: True, True, None, "brightspace") is None
     assert called == [None]  # plain quiet login, as before
+
+
+def test_prompts_reach_the_model():
+    # The SDK shows the model only ToolError messages; anything else becomes "Error executing tool".
+    from mcp.server.mcpserver.exceptions import ToolError
+    assert issubclass(signin.ApprovalNeeded, ToolError) and issubclass(signin.AutoSignInFailed, ToolError)

@@ -13,6 +13,8 @@ import json
 import os
 import sys
 
+from mcp.server.mcpserver.exceptions import ToolError
+
 APPROVAL_WAIT_S = 150
 
 _pending: dict[str, asyncio.Task] = {}
@@ -21,8 +23,9 @@ _seen: dict[str, asyncio.Event] = {}
 _code_futs: dict[str, asyncio.Future] = {}
 
 
-class LoginPrompt(Exception):
-    """Sign-in needs something from the user; the message says what."""
+class LoginPrompt(ToolError):
+    """Sign-in needs something from the user; the message says what. A ToolError, because the
+    SDK shows the model only those messages (any other exception is reported without its text)."""
 
 
 class ApprovalNeeded(LoginPrompt):
